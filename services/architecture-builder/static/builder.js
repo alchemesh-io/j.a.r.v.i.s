@@ -2989,7 +2989,7 @@
   const drawable = (d) => {
     try { tabs = []; activeTab = null; load(JSON.parse(JSON.stringify(d))); return true; } catch (error) {
       console.error("builder: cannot restore a diagram", error);
-      try { localStorage.setItem("bb.autosave.broken." + Date.now(), JSON.stringify(d)); } catch { /* storage unavailable */ }
+      try { localStorage.setItem("bb.autosave.broken." + uid(), JSON.stringify(d)); } catch { /* storage unavailable */ }
       return false;
     }
   };
