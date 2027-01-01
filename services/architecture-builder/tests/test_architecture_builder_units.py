@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import json
-import os
+import socket
 import tempfile
 import threading
 import unittest
-import urllib.error
 import urllib.request
 from http.client import HTTPMessage
 from io import BytesIO
@@ -16,25 +15,37 @@ from unittest import mock
 
 import helpers  # noqa: F401
 from architecture_builder.catalog import Snapshot, build_catalog
-from architecture_builder.config import Config, ConfigError, Repository, load_config
+from architecture_builder.config import (
+    ConfigError,
+    Repository,
+    load_settings,
+    parse_repositories,
+)
 from architecture_builder.github import GitHubError, _SameOriginAuth, extract
-from architecture_builder.server import BuilderServer, render_page
-from architecture_builder.store import Store
-from fake_github import FakeGitHub, tarball, unit
+from architecture_builder.loader import Loader, Unauthorized
+from architecture_builder.server import BuilderServer
+from fake_github import CLIENT_ID, CLIENT_SECRET, Browser, FakeGitHub, tarball, unit
 
 LOGO = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
 
 
-def load(text: str) -> Config:
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "repositories.toml"
-        path.write_text(text, encoding="utf-8")
-        return load_config(path)
+ENV = {
+    "BUILDER_PUBLIC_URL": "https://builder.example.com/",
+    "BUILDER_GITHUB_CLIENT_ID": CLIENT_ID,
+    "BUILDER_GITHUB_CLIENT_SECRET": CLIENT_SECRET,
+}
+SETTINGS = load_settings(ENV)
 
 
-def entry(**values: str) -> str:
-    merged = {"name": "a", "repo": "o/r", "path": "units", **values}
-    return "[[repositories]]\n" + "".join(f'{k} = "{v}"\n' for k, v in merged.items())
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port: int = sock.getsockname()[1]
+    return port
+
+
+def declared(**values: object) -> dict[str, object]:
+    return {"name": "a", "repo": "o/r", "path": "units", **values}
 
 
 def snapshot(files: dict[str, bytes], name: str = "a") -> Snapshot:
@@ -42,38 +53,50 @@ def snapshot(files: dict[str, bytes], name: str = "a") -> Snapshot:
 
 
 class ConfigTests(unittest.TestCase):
-    def test_reads_a_declaration(self) -> None:
-        repository = load(entry(path="/units/", ref="main")).repositories[0]
-        self.assertEqual((repository.path, repository.ref), ("units", "main"))
+    def test_reads_settings_without_showing_the_secret(self) -> None:
+        self.assertEqual(SETTINGS.public_url, "https://builder.example.com")
+        self.assertTrue(SETTINGS.secure)
+        self.assertNotIn(CLIENT_SECRET, repr(SETTINGS))
+
+    def test_reads_the_secret_from_a_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "s").write_text("from-file\n", encoding="utf-8")
+            env = {**ENV, "BUILDER_GITHUB_CLIENT_SECRET_FILE": f"{tmp}/s"}
+            self.assertEqual(load_settings(env).client_secret, "from-file")
+
+    def test_refuses_unsafe_settings(self) -> None:
+        for env in (
+            {},
+            {**ENV, "BUILDER_PUBLIC_URL": "http://builder.example.com"},
+            {**ENV, "BUILDER_GITHUB_API_URL": "ftp://x"},
+            {**ENV, "BUILDER_GITHUB_CLIENT_SECRET_FILE": "/nonexistent"},
+        ):
+            with self.subTest(env=env), self.assertRaises(ConfigError):
+                load_settings(env)
+
+    def test_a_declaration_uses_the_hosts_of_the_service(self) -> None:
+        (repository,) = parse_repositories([declared(path="/units/")], SETTINGS, "tok")
+        self.assertEqual((repository.path, repository.ref), ("units", "HEAD"))
+        self.assertEqual(repository.api_url, SETTINGS.api_url)
+        self.assertNotIn("tok", repr(repository))
 
     def test_refuses_unsafe_declarations(self) -> None:
-        for text in (
-            "",
-            entry(token="secret"),
-            entry(repo="o"),
-            entry(path="a/../.."),
-            entry(api_url="http://example.com"),
-            entry(name="Not Valid"),
-            entry(token_env="A", token_file="b"),
-            entry() + entry(),
-            "refresh_seconds = 1\n" + entry(),
+        for raw in (
+            "not a list",
+            [declared(api_url="https://evil.test")],
+            [declared(token="x")],
+            [declared(repo="o")],
+            [declared(repo="o/..")],
+            [declared(repo="o/.")],
+            [declared(path="a/../..")],
+            [declared(ref="a..b")],
+            [declared(name="Not Valid")],
+            [declared(ref=1)],
+            [declared(), declared()],
+            [declared(name=f"n{i}") for i in range(11)],
         ):
-            with self.subTest(text=text), self.assertRaises(ConfigError):
-                load(text)
-
-    def test_a_declared_credential_must_exist(self) -> None:
-        with mock.patch.dict(os.environ, {}, clear=True), self.assertRaises(ConfigError):
-            Repository("a", "o/r", "", token_env="MISSING").token()
-        with self.assertRaises(ConfigError):
-            Repository("a", "o/r", "", token_file="/nonexistent").token()
-
-    def test_reads_a_token_file(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "t").write_text("abc\n", encoding="utf-8")
-            self.assertEqual(
-                Repository("a", "o/r", "", token_file=f"{tmp}/t").token(),
-                "abc",
-            )
+            with self.subTest(raw=raw), self.assertRaises(ConfigError):
+                parse_repositories(raw, SETTINGS, "tok")
 
 
 class GitHubTests(unittest.TestCase):
@@ -183,53 +206,49 @@ class CatalogTests(unittest.TestCase):
             ]
         )
         json.dumps(catalog.data, ensure_ascii=False).encode()
-        render_page(catalog.data)
         self.assertIn("ok", [u["name"] for u in catalog.data["units"]])
         self.assertNotIn("a:b", catalog.data["kinds"])
 
 
-class StoreAndServerTests(unittest.TestCase):
+class LoaderTests(unittest.TestCase):
     def setUp(self) -> None:
         self.github = FakeGitHub(
+            {"ta": "alice", "tb": "bob"},
             {
                 "o/r": {
-                    "token": "t",
+                    "readers": {"alice"},
                     "sha": "a" * 40,
-                    "files": {
-                        "units/a.md": unit("K", "a", "logo: l.svg\n"),
-                        "units/l.svg": LOGO,
-                    },
+                    "files": {"units/a.md": unit("K", "a", "logo: l.svg\n"), "units/l.svg": LOGO},
                 }
-            }
+            },
         )
         self.addCleanup(self.github.close)
-        patcher = mock.patch.dict(os.environ, {"T": "t"})
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        repository = Repository("a", "o/r", "units", api_url=self.github.url, token_env="T")
-        self.store = Store(Config((repository,)))
+        self.loader = Loader()
 
-    def test_downloads_again_only_when_the_commit_moves(self) -> None:
-        self.store.refresh()
-        self.store.refresh()
-        self.assertEqual(sum("tarball" in path for path, _ in self.github.requests), 1)
+    def repository(self, token: str, name: str = "a", repo: str = "o/r") -> Repository:
+        return Repository(name, repo, "units", api_url=self.github.url, token=token)
+
+    def downloads(self) -> int:
+        return sum("tarball" in path for path, _ in self.github.requests)
+
+    def test_shares_a_download_without_sharing_access(self) -> None:
+        alice, _ = self.loader.load((self.repository("ta"),))
+        again, _ = self.loader.load((self.repository("ta"),))
+        bob, sources = self.loader.load((self.repository("tb"),))
+        self.assertEqual((len(alice.data["units"]), len(again.data["units"])), (1, 1))
+        self.assertEqual((bob.data["units"], bob.logos), ([], {}))
+        self.assertIn("404", sources[0]["error"])
+        self.assertEqual(self.downloads(), 1)
         self.github.repos["o/r"]["sha"] = "b" * 40
-        self.store.refresh()
-        self.assertEqual(self.store.sources()[0]["sha"], "b" * 40)
+        self.loader.load((self.repository("ta"),))
+        self.assertEqual(self.downloads(), 2)
 
-    def test_a_failing_repository_keeps_its_last_content(self) -> None:
-        self.store.refresh()
-        os.environ["T"] = "revoked"
-        with self.assertLogs("architecture_builder", "WARNING"):
-            self.store.refresh()
-        self.assertEqual(len(self.store.catalog.data["units"]), 1)
-        self.assertIn("404", self.store.sources()[0]["error"])
-        self.assertNotIn("revoked", json.dumps(self.store.sources()))
+    def test_a_revoked_token_is_unauthorized(self) -> None:
+        with self.assertRaises(Unauthorized):
+            self.loader.load((self.repository("revoked"),))
 
     def test_one_repository_cannot_block_the_others(self) -> None:
-        self.github.repos["o/bad"] = {"token": "t", "sha": "d" * 40, "files": {}}
-        bad = Repository("bad", "o/bad", "", api_url=self.github.url, token_env="T")
-        store = Store(Config((bad, *self.store.config.repositories)))
+        self.github.repos["o/bad"] = {"readers": {"alice"}, "sha": "d" * 40, "files": {}}
         real = build_catalog
 
         def explode(snapshots: list[Snapshot]) -> object:
@@ -238,48 +257,88 @@ class StoreAndServerTests(unittest.TestCase):
             return real(snapshots)
 
         with (
-            mock.patch("architecture_builder.store.build_catalog", explode),
+            mock.patch("architecture_builder.loader.build_catalog", explode),
             self.assertLogs("architecture_builder", "ERROR") as logs,
         ):
-            store.refresh()
-        self.assertEqual(len(store.catalog.data["units"]), 1)
-        self.assertEqual(store.sources()[0]["error"], "unexpected RuntimeError")
+            catalog, sources = self.loader.load(
+                (self.repository("ta", "bad", "o/bad"), self.repository("ta"))
+            )
+        self.assertEqual(len(catalog.data["units"]), 1)
+        self.assertEqual(sources[0]["error"], "unexpected RuntimeError")
         self.assertNotIn("secret", "".join(logs.output))
 
-    def test_a_malformed_token_is_never_logged(self) -> None:
-        os.environ["T"] = "ghp_first\nghp_second"
-        with self.assertLogs("architecture_builder", "WARNING") as logs:
-            self.store.refresh()
-        self.assertNotIn("ghp_", "".join(logs.output) + json.dumps(self.store.sources()))
 
-    def test_routes(self) -> None:
-        server = BuilderServer(("127.0.0.1", 0), self.store)
+class ServerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.github = FakeGitHub(
+            {"ta": "alice"},
+            {
+                "o/r": {
+                    "readers": {"alice"},
+                    "sha": "a" * 40,
+                    "files": {"units/a.md": unit("K", "a", "logo: l.svg\n"), "units/l.svg": LOGO},
+                }
+            },
+        )
+        self.addCleanup(self.github.close)
+        port = free_port()
+        self.base = f"http://127.0.0.1:{port}"
+        settings = load_settings(
+            {
+                **ENV,
+                "BUILDER_PUBLIC_URL": self.base,
+                "BUILDER_GITHUB_URL": self.github.url,
+                "BUILDER_GITHUB_API_URL": self.github.url,
+            }
+        )
+        server = BuilderServer(("127.0.0.1", port), settings)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        base = f"http://127.0.0.1:{server.server_address[1]}"
+        self.browser = Browser(self.base)
+        self.body = {"repositories": [declared()]}
 
-        def status(path: str) -> int:
-            try:
-                with urllib.request.urlopen(base + path, timeout=5) as response:
-                    return int(response.status)
-            except urllib.error.HTTPError as error:
-                return int(error.code)
+    def status(self, path: str, body: object = None, **headers: str) -> int:
+        return self.browser.request(path, body, headers)[0]
 
-        with mock.patch.object(BuilderServer, "handle_error"):
-            self.assertEqual(status("/readyz"), 503)
-            self.store.refresh()
-            for path in ("/", "/readyz", "/healthz", "/api/sources", "/static/builder.js"):
-                self.assertEqual(status(path), 200, path)
-            self.assertEqual(status("/logos/a/units/l.svg"), 200)
-            for path in ("/logos/a/units/a.md", "/static/../server.py", "/nope"):
-                self.assertEqual(status(path), 404, path)
-        with urllib.request.urlopen(base + "/logos/a/units/l.svg", timeout=5) as response:
-            self.assertIn("sandbox", response.headers["Content-Security-Policy"])
+    def test_the_page_is_public_and_the_data_is_not(self) -> None:
+        for path in ("/", "/healthz", "/static/boot.js", "/static/builder.js"):
+            self.assertEqual(self.status(path), 200, path)
+        self.assertEqual(self.status("/api/me"), 401)
+        self.assertEqual(self.status("/api/catalog", self.body), 401)
+        for path in ("/logos/a/units/l.svg", "/static/../server.py", "/nope"):
+            self.assertEqual(self.status(path), 404, path)
 
-    def test_unit_text_cannot_leave_the_data_script(self) -> None:
-        page = render_page({"units": [{"title": "</script><script>x"}]}).decode()
-        self.assertNotIn("<script>x", page)
+    def test_sign_in_load_and_sign_out(self) -> None:
+        with self.assertLogs("architecture_builder", "INFO") as logs:
+            self.assertEqual(self.status("/auth/login"), 200)
+            self.assertEqual(self.status("/api/me"), 200)
+            self.assertEqual(self.status("/api/catalog", self.body), 200)
+        self.assertNotIn("code=", "".join(logs.output))
+        self.assertEqual(self.status("/logos/a/units/l.svg"), 200)
+        self.assertEqual(self.status("/logos/a/units/a.md"), 404)
+        self.assertEqual(Browser(self.base).request("/logos/a/units/l.svg")[0], 404)
+        self.assertEqual(self.status("/api/catalog", {"nope": 1}), 400)
+        self.assertEqual(self.status("/api/catalog", {"repositories": [declared(repo="o")]}), 400)
+        self.assertEqual(self.status("/auth/logout", {}), 200)
+        self.assertEqual(self.status("/api/me"), 401)
+
+    def test_another_site_cannot_post(self) -> None:
+        self.status("/auth/login")
+        for path in ("/api/catalog", "/auth/logout"):
+            self.assertEqual(self.status(path, self.body, Origin="https://evil.test"), 403)
+        self.assertEqual(self.status("/api/me"), 200)
+
+    def test_a_callback_this_browser_did_not_start_is_refused(self) -> None:
+        with self.assertLogs("architecture_builder", "WARNING"):
+            self.assertEqual(self.status("/auth/callback?code=ta&state=forged"), 400)
+        self.assertEqual(self.status("/api/me"), 401)
+
+    def test_a_token_revoked_later_ends_the_session(self) -> None:
+        self.status("/auth/login")
+        del self.github.users["ta"]
+        self.assertEqual(self.status("/api/catalog", self.body), 401)
+        self.assertEqual(self.status("/api/me"), 401)
 
 
 if __name__ == "__main__":

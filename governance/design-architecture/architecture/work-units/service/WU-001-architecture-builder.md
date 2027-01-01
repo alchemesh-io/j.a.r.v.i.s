@@ -3,9 +3,9 @@ id: WU-001
 type: WorkUnit
 kind: service
 title: "Architecture Builder"
-description: "Standalone diagram editor whose building blocks are work units loaded from one or several authenticated remote source repositories."
+description: "Standalone diagram editor whose building blocks are work units that each signed-in user loads from the remote source repositories their own account can read."
 tags: [work-unit, service]
-generated: { by: "agent:claude-code", at: "2027-01-01T20:50:40Z" }
+generated: { by: "agent:claude-code", at: "2027-01-01T21:21:01Z" }
 status: draft
 owner: "team:jarvis-platform"
 repo_path: "services/architecture-builder"
@@ -16,11 +16,11 @@ governed_by: []
 
 ## Purpose
 
-Serves the diagram editor and the read-only catalog of work units of the declared repositories. It does not own or modify work units, stores no diagram server-side and does not authenticate its users.
+Serves the diagram editor and the read-only catalog of work units of the declared repositories. It does not own or modify work units, and stores neither diagrams nor repository lists server-side. It authenticates users through the source host and delegates authorization to it.
 
 ## Interfaces
 
-HTTP, read only: the editor page, the catalog, the state of each source, liveness and readiness. The source repositories are declared in a configuration file that references credentials without containing them.
+HTTP: the editor page, sign-in and sign-out, the catalog of the repositories a browser declares, and liveness. Sessions and user tokens are held in memory only.
 
 ## Verification
 

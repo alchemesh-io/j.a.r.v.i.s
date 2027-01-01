@@ -704,3 +704,16 @@ svg.bb-cicon { fill: none; stroke: currentColor; stroke-linecap: round; stroke-l
 /* standalone: no top bar to leave room for */
 .bb-app { height: 100vh; }
 body { overflow: hidden; }
+
+/* sign-in and repository settings (boot.js) */
+.gh-gate { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 2rem; text-align: center; background: var(--bg); }
+.gh-gate[hidden], .gh-signin[hidden] { display: none; }
+.gh-signin, .gh-dialog button { padding: .55rem 1rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); color: var(--text); font: inherit; cursor: pointer; text-decoration: none; }
+.gh-signin, .gh-dialog button.gh-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); font-weight: 600; }
+.gh-dialog { width: min(52rem, calc(100vw - 2rem)); padding: 1.25rem; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-card); color: var(--text); }
+.gh-row { display: grid; grid-template-columns: 1fr 1.6fr 2fr 1fr auto; gap: .5rem; margin-bottom: .5rem; }
+.gh-row input { min-width: 0; padding: .45rem .6rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+.gh-row .gh-error { grid-column: 1 / -1; color: #e03131; font-size: .85rem; }
+.gh-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+.gh-spacer { flex: 1; }
+@media (max-width: 640px) { .gh-row { grid-template-columns: 1fr; } }

@@ -15,7 +15,7 @@ All architecture and design rules, decisions, references, work units, and glossa
 
 ## Architecture builder
 
-A standalone diagram editor built from the work units of one or several GitHub repositories: see
+A standalone diagram editor, with GitHub sign-in, built from the work units of your repositories: see
 [services/architecture-builder](services/architecture-builder/README.md).
 
 ## Development

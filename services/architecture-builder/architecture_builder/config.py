@@ -1,28 +1,42 @@
-"""The repository declarations: which work-units folders to load, and with which credentials.
+"""Two inputs: the settings of the service, from its environment, and the repositories a signed-in
+user asks for, sent by their browser.
 
-Credentials are only ever referenced (environment variable or mounted file), never written in the
-configuration, so the file can be committed or put in a ConfigMap.
+The GitHub hosts are settings only: a browser must never choose where a user's token is sent.
 """
 
 from __future__ import annotations
 
 import os
 import re
-import tomllib
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 from urllib.parse import urlsplit
 
-DEFAULT_API_URL = "https://api.github.com"
-DEFAULT_WEB_URL = "https://github.com"
-_NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-_REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-_REPOSITORY_KEYS = {"name", "repo", "path", "ref", "api_url", "web_url", "token_env", "token_file"}
+MAX_REPOSITORIES = 10
+_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+_REPO = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}$")
+_REPOSITORY_KEYS = {"name", "repo", "path", "ref"}
 
 
 class ConfigError(ValueError):
-    """The configuration cannot be used."""
+    """A setting or a declaration cannot be used."""
+
+
+@dataclass(frozen=True)
+class Settings:
+    public_url: str
+    client_id: str
+    client_secret: str = field(repr=False)
+    github_url: str = "https://github.com"
+    api_url: str = "https://api.github.com"
+    scope: str = (
+        ""  # empty for a GitHub App; an OAuth App needs `repo` to read private repositories
+    )
+
+    @property
+    def secure(self) -> bool:
+        return self.public_url.startswith("https://")
 
 
 @dataclass(frozen=True)
@@ -31,97 +45,78 @@ class Repository:
     repo: str
     path: str
     ref: str = "HEAD"
-    api_url: str = DEFAULT_API_URL
-    web_url: str = DEFAULT_WEB_URL
-    token_env: str | None = None
-    token_file: str | None = None
-
-    def token(self) -> str | None:
-        value = self._read_token()
-        # Anything else is not a token, and `http.client` would quote it back in its error.
-        if value is not None and not all("!" <= char <= "~" for char in value):
-            raise ConfigError(f"{self.name}: the token contains spaces or non-ASCII characters")
-        return value
-
-    def _read_token(self) -> str | None:
-        """Read at every refresh, so that a rotated secret is picked up without a restart.
-
-        A declared credential that is missing is an error: never fall back to anonymous access.
-        """
-        if self.token_env:
-            value = os.environ.get(self.token_env, "").strip()
-            if not value:
-                raise ConfigError(f"environment variable {self.token_env} is not set")
-            return value
-        if self.token_file:
-            try:
-                value = Path(self.token_file).read_text(encoding="utf-8").strip()
-            except (OSError, UnicodeDecodeError) as error:
-                raise ConfigError(f"cannot read token_file {self.token_file}") from error
-            if not value:
-                raise ConfigError(f"token_file {self.token_file} is empty")
-            return value
-        return None
-
-
-@dataclass(frozen=True)
-class Config:
-    repositories: tuple[Repository, ...]
-    refresh_seconds: int = 300
+    api_url: str = "https://api.github.com"
+    web_url: str = "https://github.com"
+    token: str = field(default="", repr=False)
 
 
 def _url(value: str, key: str) -> str:
     parts = urlsplit(value)
     local = parts.hostname in {"localhost", "127.0.0.1"}
     if not parts.hostname or not (parts.scheme == "https" or (parts.scheme == "http" and local)):
-        raise ConfigError(f"{key} must be an https URL, got {value!r}")
+        raise ConfigError(f"{key} must be an https URL (http only on localhost), got {value!r}")
     return value.rstrip("/")
 
 
-def _repository(raw: dict[str, Any]) -> Repository:
-    unknown = sorted(set(raw) - _REPOSITORY_KEYS)
-    if unknown:
-        hint = " (use token_env or token_file)" if "token" in unknown else ""
-        raise ConfigError(f"unknown repository key(s): {', '.join(unknown)}{hint}")
-    if not all(isinstance(value, str) and value for value in raw.values()):
-        raise ConfigError("every repository value must be a non-empty string")
-    for key in ("name", "repo", "path"):
-        if key not in raw:
-            raise ConfigError(f"a repository is missing `{key}`")
-    if not _NAME.match(raw["name"]):
-        raise ConfigError(f"name {raw['name']!r} must be lowercase kebab-case")
-    if not _REPO.match(raw["repo"]) or ".." in raw["repo"]:
-        raise ConfigError(f"repo {raw['repo']!r} must be owner/name")
-    path = raw["path"].strip("/")
-    if ".." in path.split("/"):
-        raise ConfigError(f"path {raw['path']!r} must stay inside the repository")
-    if "token_env" in raw and "token_file" in raw:
-        raise ConfigError(f"{raw['name']}: set token_env or token_file, not both")
-    return Repository(
-        name=raw["name"],
-        repo=raw["repo"],
-        path="" if path == "." else path,
-        ref=raw.get("ref", "HEAD"),
-        api_url=_url(raw.get("api_url", DEFAULT_API_URL), "api_url"),
-        web_url=_url(raw.get("web_url", DEFAULT_WEB_URL), "web_url"),
-        token_env=raw.get("token_env"),
-        token_file=raw.get("token_file"),
+def load_settings(env: Mapping[str, str] | None = None) -> Settings:
+    env = os.environ if env is None else env
+
+    def required(key: str) -> str:
+        value = env.get(key, "").strip()
+        if not value:
+            raise ConfigError(f"set {key}")
+        return value
+
+    secret_file = env.get("BUILDER_GITHUB_CLIENT_SECRET_FILE", "")
+    if secret_file:
+        try:
+            secret = Path(secret_file).read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError) as error:
+            raise ConfigError(f"cannot read {secret_file}") from error
+    else:
+        secret = required("BUILDER_GITHUB_CLIENT_SECRET")
+    return Settings(
+        public_url=_url(required("BUILDER_PUBLIC_URL"), "BUILDER_PUBLIC_URL"),
+        client_id=required("BUILDER_GITHUB_CLIENT_ID"),
+        client_secret=secret,
+        github_url=_url(env.get("BUILDER_GITHUB_URL") or Settings.github_url, "BUILDER_GITHUB_URL"),
+        api_url=_url(
+            env.get("BUILDER_GITHUB_API_URL") or Settings.api_url, "BUILDER_GITHUB_API_URL"
+        ),
+        scope=env.get("BUILDER_GITHUB_SCOPE", "").strip(),
     )
 
 
-def load_config(path: Path) -> Config:
-    try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as error:
-        raise ConfigError(f"cannot read {path}: {error}") from error
-    entries = data.get("repositories")
-    if not isinstance(entries, list) or not entries:
-        raise ConfigError("declare at least one [[repositories]] entry")
-    repositories = tuple(_repository(entry) for entry in entries)
+def _repository(raw: object, settings: Settings, token: str) -> Repository:
+    if not isinstance(raw, dict) or set(raw) - _REPOSITORY_KEYS:
+        raise ConfigError(f"a repository has only: {', '.join(sorted(_REPOSITORY_KEYS))}")
+    if not all(isinstance(value, str) and len(value) <= 300 for value in raw.values()):
+        raise ConfigError("every repository value must be a short string")
+    name, repo = raw.get("name", ""), raw.get("repo", "")
+    path = raw.get("path", "").strip("/")
+    ref = raw.get("ref") or "HEAD"
+    if not _NAME.match(name):
+        raise ConfigError(f"name {name!r} must be lowercase kebab-case")
+    if not _REPO.match(repo) or ".." in repo:
+        raise ConfigError(f"repo {repo!r} must be owner/name")
+    if ".." in path.split("/") or not path.isprintable() or not ref.isprintable() or ".." in ref:
+        raise ConfigError(f"{name}: invalid path or ref")
+    return Repository(
+        name=name,
+        repo=repo,
+        path="" if path == "." else path,
+        ref=ref,
+        api_url=settings.api_url,
+        web_url=settings.github_url,
+        token=token,
+    )
+
+
+def parse_repositories(raw: object, settings: Settings, token: str) -> tuple[Repository, ...]:
+    if not isinstance(raw, list) or len(raw) > MAX_REPOSITORIES:
+        raise ConfigError(f"send a list of at most {MAX_REPOSITORIES} repositories")
+    repositories = tuple(_repository(entry, settings, token) for entry in raw)
     names = [repository.name for repository in repositories]
     if len(set(names)) != len(names):
         raise ConfigError("repository names must be unique")
-    refresh = data.get("refresh_seconds", 300)
-    if not isinstance(refresh, int) or refresh < 30:
-        raise ConfigError("refresh_seconds must be an integer of at least 30")
-    return Config(repositories=repositories, refresh_seconds=refresh)
+    return repositories

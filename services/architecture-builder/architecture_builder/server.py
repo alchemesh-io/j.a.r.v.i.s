@@ -1,23 +1,32 @@
-"""The HTTP surface: the editor page, its assets, the logos and the catalog. Read only."""
+"""The HTTP surface: the editor page and its assets for anyone, the catalog for signed-in users."""
 
 from __future__ import annotations
 
 import json
+import logging
 from http import HTTPStatus
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
-from .store import Store
+from .auth import SESSION_SECONDS, Session, Sessions, finish_sign_in, start_sign_in
+from .config import ConfigError, Settings, parse_repositories
+from .github import GitHubError
+from .loader import Loader, Unauthorized
 
+LOG = logging.getLogger("architecture_builder")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 ASSETS = {
-    "/static/builder.js": ("builder.js", "text/javascript; charset=utf-8"),
-    "/static/icons.js": ("icons.js", "text/javascript; charset=utf-8"),
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    **{
+        f"/static/{name}": (name, "text/javascript; charset=utf-8")
+        for name in ("boot.js", "builder.js", "icons.js")
+    },
     "/static/style.css": ("style.css", "text/css; charset=utf-8"),
 }
-DATA_MARKER = "__BUILDER_DATA__"
+MAX_BODY_BYTES = 16 * 1024
 PAGE_CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; connect-src 'self' data:; "
@@ -27,50 +36,153 @@ PAGE_CSP = (
 LOGO_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 
 
-def render_page(data: dict[str, Any]) -> bytes:
-    embedded = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
-    page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    return page.replace(DATA_MARKER, embedded).encode("utf-8", "replace")
-
-
 class Handler(BaseHTTPRequestHandler):
     server: BuilderServer
     server_version = "architecture-builder"
     sys_version = ""
     timeout = 30
 
-    def do_GET(self) -> None:
-        self._route()
+    def log_request(self, code: int | str = "-", size: int | str = "-") -> None:
+        # Without the query string: the sign-in callback carries a one-time code.
+        LOG.info("%s %s %s", self.command, urlsplit(self.path).path, int(code))
 
+    # ------------------------------------------------------------------ cookies and sessions
+    def _cookie_name(self, name: str) -> str:
+        # `__Host-` makes the browser refuse a cookie set by another subdomain.
+        return f"__Host-{name}" if self.server.settings.secure else name
+
+    def _cookie(self, name: str) -> str:
+        try:
+            morsel = SimpleCookie(self.headers.get("Cookie", "")).get(self._cookie_name(name))
+        except CookieError:
+            return ""
+        return morsel.value if morsel else ""
+
+    def _set_cookie(self, name: str, value: str, max_age: int) -> tuple[str, str]:
+        secure = "; Secure" if self.server.settings.secure else ""
+        return (
+            "Set-Cookie",
+            f"{self._cookie_name(name)}={value}; Path=/; Max-Age={max_age}; HttpOnly; "
+            f"SameSite=Lax{secure}",
+        )
+
+    def _session(self) -> Session | None:
+        return self.server.sessions.get(self._cookie("session"))
+
+    def _signed_out(self) -> None:
+        self._json({"error": "sign in with GitHub"}, HTTPStatus.UNAUTHORIZED)
+
+    # ------------------------------------------------------------------ routes
     def do_HEAD(self) -> None:
-        self._route()
+        self.do_GET()
 
-    def _route(self) -> None:
-        path = urlsplit(self.path).path
-        store = self.server.store
-        catalog = store.catalog
-        if path in {"/", "/index.html"}:
-            self._send(render_page(catalog.data), "text/html; charset=utf-8")
-        elif path in ASSETS:
+    def do_GET(self) -> None:
+        url = urlsplit(self.path)
+        path = url.path
+        if path in ASSETS:
             name, content_type = ASSETS[path]
             self._send((STATIC_DIR / name).read_bytes(), content_type)
-        elif path[1:] in catalog.logos:  # only what a unit references, looked up by exact URL
-            content_type, content = catalog.logos[path[1:]]
-            self._send(content, content_type, csp=LOGO_CSP)
-        elif path == "/api/units":
-            self._json(catalog.data)
-        elif path == "/api/sources":
-            self._json(store.sources())
+        elif path == "/auth/login":
+            location, pending = start_sign_in(self.server.settings)
+            self._redirect(location, [self._set_cookie("signin", pending, 600)])
+        elif path == "/auth/callback":
+            self._callback(parse_qs(url.query))
         elif path == "/healthz":
             self._json({"status": "ok"})
-        elif path == "/readyz":
-            status = HTTPStatus.OK if store.ready else HTTPStatus.SERVICE_UNAVAILABLE
-            self._json({"ready": store.ready}, status)
+        elif path == "/api/me":
+            session = self._session()
+            if session:
+                self._json({"login": session.login})
+            else:
+                self._signed_out()
+        elif path.startswith("/logos/"):
+            session = self._session()
+            logo = session.logos.get(path[1:]) if session else None
+            if logo:
+                self._send(logo[1], logo[0], csp=LOGO_CSP)
+            else:
+                self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
         else:
             self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
 
-    def _json(self, value: object, status: HTTPStatus = HTTPStatus.OK) -> None:
-        self._send(json.dumps(value).encode(), "application/json", status)
+    def do_POST(self) -> None:
+        # A browser always says where a POST comes from: refuse any other site.
+        public = urlsplit(self.server.settings.public_url)
+        if self.headers.get("Origin") != f"{public.scheme}://{public.netloc}":
+            self._json({"error": "cross-origin request"}, HTTPStatus.FORBIDDEN)
+            return
+        path = urlsplit(self.path).path
+        if path == "/auth/logout":
+            self.server.sessions.delete(self._cookie("session"))
+            self._json({}, headers=[self._set_cookie("session", "", 0)])
+        elif path == "/api/catalog":
+            self._catalog()
+        else:
+            self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+
+    def _callback(self, query: dict[str, list[str]]) -> None:
+        settings = self.server.settings
+        try:
+            login, token = finish_sign_in(
+                settings,
+                self._cookie("signin"),
+                query.get("code", [""])[0],
+                query.get("state", [""])[0],
+            )
+        except GitHubError as error:
+            LOG.warning("sign-in failed: %s", error)
+            self._json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
+            return
+        self.server.sessions.delete(self._cookie("session"))
+        LOG.info("%s signed in", login)
+        self._redirect(
+            f"{settings.public_url}/",
+            [
+                self._set_cookie(
+                    "session", self.server.sessions.create(login, token), SESSION_SECONDS
+                ),
+                self._set_cookie("signin", "", 0),
+            ],
+        )
+
+    def _catalog(self) -> None:
+        session = self._session()
+        if not session:
+            self._signed_out()
+            return
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+            if not 0 < length <= MAX_BODY_BYTES:
+                raise ValueError
+            body = json.loads(self.rfile.read(length))
+            declared = body["repositories"]
+            repositories = parse_repositories(declared, self.server.settings, session.token)
+        except ConfigError as error:
+            self._json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
+            return
+        except (ValueError, KeyError, TypeError, RecursionError):
+            self._json({"error": "expected {repositories: [...]}"}, HTTPStatus.BAD_REQUEST)
+            return
+        try:
+            catalog, sources = self.server.loader.load(repositories)
+        except Unauthorized:
+            self.server.sessions.delete(self._cookie("session"))
+            self._signed_out()
+            return
+        session.logos = catalog.logos
+        self._json({**catalog.data, "sources": sources, "warnings": catalog.warnings[:50]})
+
+    # ------------------------------------------------------------------ responses
+    def _redirect(self, location: str, headers: list[tuple[str, str]]) -> None:
+        self._send(b"", "text/plain", HTTPStatus.FOUND, headers=[("Location", location), *headers])
+
+    def _json(
+        self,
+        value: object,
+        status: HTTPStatus = HTTPStatus.OK,
+        headers: list[tuple[str, str]] | None = None,
+    ) -> None:
+        self._send(json.dumps(value).encode(), "application/json", status, headers=headers)
 
     def _send(
         self,
@@ -78,6 +190,7 @@ class Handler(BaseHTTPRequestHandler):
         content_type: str,
         status: HTTPStatus = HTTPStatus.OK,
         csp: str = PAGE_CSP,
+        headers: list[tuple[str, str]] | None = None,
     ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
@@ -85,7 +198,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy", csp)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", "private, no-store")
+        for name, value in headers or []:
+            self.send_header(name, value)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -94,6 +209,8 @@ class Handler(BaseHTTPRequestHandler):
 class BuilderServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address: tuple[str, int], store: Store) -> None:
+    def __init__(self, address: tuple[str, int], settings: Settings) -> None:
         super().__init__(address, Handler)
-        self.store = store
+        self.settings = settings
+        self.sessions = Sessions()
+        self.loader = Loader()

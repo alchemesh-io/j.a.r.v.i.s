@@ -1,9 +1,10 @@
-"""The two GitHub REST calls the builder needs, with the standard library only."""
+"""The GitHub calls the builder needs (sign-in and repository reads), with the standard library only."""
 
 from __future__ import annotations
 
 import http.client
 import io
+import json
 import posixpath
 import tarfile
 import urllib.error
@@ -12,11 +13,11 @@ import zlib
 from collections.abc import Callable
 from http.client import HTTPMessage
 from typing import IO
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 from workunits.frontmatter import parse_frontmatter
 
-from .config import Repository
+from .config import Repository, Settings
 
 IMAGE_SUFFIXES = (".svg", ".png", ".jpg", ".jpeg", ".webp")
 MAX_ARCHIVE_BYTES = 200 * 1024 * 1024
@@ -34,7 +35,11 @@ def logo_path(unit_path: str, value: str) -> str:
 
 
 class GitHubError(RuntimeError):
-    """A repository could not be read. The message never contains the credential."""
+    """GitHub could not be read. The message never contains a credential."""
+
+    def __init__(self, message: str, status: int = 0) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 class _SameOriginAuth(urllib.request.HTTPRedirectHandler):
@@ -60,26 +65,60 @@ class _SameOriginAuth(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_SameOriginAuth)
 
 
-def _get(repository: Repository, suffix: str, accept: str, limit: int) -> bytes:
-    request = urllib.request.Request(  # noqa: S310 - config.py only accepts http(s) URLs
-        f"{repository.api_url}/repos/{repository.repo}/{suffix}",
-        headers={"Accept": accept, "User-Agent": "architecture-builder"},
-    )
-    token = repository.token()
-    if token:
-        request.add_header("Authorization", f"Bearer {token}")
+def _open(request: urllib.request.Request, what: str, token: str, limit: int) -> bytes:
+    request.add_header("User-Agent", "architecture-builder")
     try:
+        if token:
+            request.add_header("Authorization", f"Bearer {token}")
         with _OPENER.open(request, timeout=60) as response:
             body: bytes = response.read(limit + 1)
     except urllib.error.HTTPError as error:
-        raise GitHubError(f"GitHub answered {error.code} for {repository.repo}") from error
+        raise GitHubError(f"GitHub answered {error.code} for {what}", error.code) from error
     except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
-        raise GitHubError(f"cannot reach GitHub for {repository.repo}") from error
+        raise GitHubError(f"cannot reach GitHub for {what}") from error
     except ValueError:  # not chained: the message may quote a request header
-        raise GitHubError(f"cannot build the request for {repository.repo}") from None
+        raise GitHubError(f"cannot build the request for {what}") from None
     if len(body) > limit:
-        raise GitHubError(f"{repository.repo}: response larger than {limit} bytes")
+        raise GitHubError(f"{what}: response larger than {limit} bytes")
     return body
+
+
+def _get(repository: Repository, suffix: str, accept: str, limit: int) -> bytes:
+    request = urllib.request.Request(  # noqa: S310 - config.py only accepts http(s) URLs
+        f"{repository.api_url}/repos/{repository.repo}/{suffix}", headers={"Accept": accept}
+    )
+    return _open(request, repository.repo, repository.token, limit)
+
+
+def exchange_code(settings: Settings, code: str, verifier: str) -> str:
+    form = {
+        "client_id": settings.client_id,
+        "client_secret": settings.client_secret,
+        "code": code,
+        "code_verifier": verifier,
+        "redirect_uri": f"{settings.public_url}/auth/callback",
+    }
+    request = urllib.request.Request(  # noqa: S310
+        f"{settings.github_url}/login/oauth/access_token",
+        data=urlencode(form).encode(),
+        headers={"Accept": "application/json"},
+    )
+    answer = json.loads(_open(request, "the sign-in", "", 10_000))
+    token = answer.get("access_token") if isinstance(answer, dict) else None
+    if not isinstance(token, str) or not token or not all("!" <= c <= "~" for c in token):
+        raise GitHubError("GitHub refused the sign-in")
+    return token
+
+
+def fetch_login(settings: Settings, token: str) -> str:
+    request = urllib.request.Request(  # noqa: S310
+        f"{settings.api_url}/user", headers={"Accept": "application/vnd.github+json"}
+    )
+    answer = json.loads(_open(request, "the signed-in user", token, 100_000))
+    login = answer.get("login") if isinstance(answer, dict) else None
+    if not isinstance(login, str) or not login:
+        raise GitHubError("GitHub did not name the user")
+    return login
 
 
 def resolve_sha(repository: Repository) -> str:

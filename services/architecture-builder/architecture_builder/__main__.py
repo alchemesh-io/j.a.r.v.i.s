@@ -1,10 +1,9 @@
-"""`python -m architecture_builder --config repositories.toml`."""
+"""`python -m architecture_builder`, configured by BUILDER_* environment variables."""
 
 from __future__ import annotations
 
 import argparse
 import logging
-import os
 import signal
 import sys
 import threading
@@ -21,36 +20,25 @@ except ModuleNotFoundError:
         )
     )
 
-from .config import ConfigError, load_config
+from .config import ConfigError, load_settings
 from .server import BuilderServer
-from .store import Store
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m architecture_builder", description=__doc__)
-    parser.add_argument(
-        "--config",
-        type=Path,
-        default=Path(os.environ.get("BUILDER_CONFIG", "repositories.toml")),
-        help="repository declarations (env: BUILDER_CONFIG)",
-    )
     parser.add_argument("--host", default="127.0.0.1", help="address to listen on")
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
-        config = load_config(args.config)
+        settings = load_settings()
     except ConfigError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
 
-    store = Store(config)
-    server = BuilderServer((args.host, args.port), store)
-    stop = threading.Event()
-    threading.Thread(target=store.run, args=(stop,), daemon=True).start()
+    server = BuilderServer((args.host, args.port), settings)
 
     def shutdown(*_: object) -> None:
-        stop.set()
         threading.Thread(target=server.shutdown, daemon=True).start()
 
     signal.signal(signal.SIGTERM, shutdown)

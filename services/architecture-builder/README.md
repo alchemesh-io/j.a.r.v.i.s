@@ -1,42 +1,48 @@
 # Architecture builder
 
-A diagram editor whose building blocks are work units, read from one or several GitHub repositories.
-Diagrams are kept in the browser and exported as a builder file (`.json`), Excalidraw, SVG, PNG or JPEG.
-The service holds no state and never reads work units from its own disk.
+A diagram editor whose building blocks are work units, read from GitHub repositories. Users sign in
+with GitHub and choose their repositories; each one sees only what their own GitHub account can read.
+Diagrams and the repository list stay in the browser. The service writes nothing to disk.
+
+## Register the application on GitHub
+
+Create a **GitHub App** (Settings → Developer settings → GitHub Apps):
+
+- Callback URL: `<public URL>/auth/callback`
+- Repository permission **Contents: Read-only**, nothing else. No webhook.
+- Install it on the accounts that own the repositories to read.
+
+Then generate a client secret. A classic OAuth App also works, but it needs
+`BUILDER_GITHUB_SCOPE=repo` for private repositories, which grants **write** access to all of them:
+prefer the GitHub App.
 
 ## Run
 
 ```bash
-cp services/architecture-builder/repositories.example.toml repositories.toml   # then edit it
+export BUILDER_PUBLIC_URL=http://localhost:8080
+export BUILDER_GITHUB_CLIENT_ID=... BUILDER_GITHUB_CLIENT_SECRET=...
 docker build -f services/architecture-builder/Dockerfile -t architecture-builder .
-GITHUB_TOKEN="$(gh auth token)" docker run --rm -p 127.0.0.1:8080:8080 -e GITHUB_TOKEN \
-  -v "$PWD/repositories.toml:/config/repositories.toml:ro" architecture-builder
+docker run --rm -p 127.0.0.1:8080:8080 -e BUILDER_PUBLIC_URL \
+  -e BUILDER_GITHUB_CLIENT_ID -e BUILDER_GITHUB_CLIENT_SECRET architecture-builder
 ```
-
-`gh auth token` is convenient on a laptop but usually has broad rights. Anywhere else, use one
-fine-grained token per repository, limited to **Contents: read-only**.
 
 Without Docker (Python 3.12+, no dependency):
+`cd services/architecture-builder && python3 -m architecture_builder`.
 
-```bash
-cd services/architecture-builder
-GITHUB_TOKEN=... python3 -m architecture_builder --config ../../repositories.toml
-```
-
-## Declare repositories
-
-| Key | Meaning |
+| Variable | Meaning |
 |---|---|
-| `name` | Unique kebab-case label |
-| `repo` | `owner/name` |
-| `path` | The work-units folder inside the repository |
-| `ref` | Branch, tag or commit (default: the default branch) |
-| `token_env` or `token_file` | Where to read the token; omit both for a public repository |
-| `api_url`, `web_url` | For GitHub Enterprise |
+| `BUILDER_PUBLIC_URL` | The URL users open, at the root of its host; https except on localhost |
+| `BUILDER_GITHUB_CLIENT_ID` | Of the GitHub App |
+| `BUILDER_GITHUB_CLIENT_SECRET` or `..._FILE` | The secret, or a mounted file holding it |
+| `BUILDER_GITHUB_SCOPE` | Only for an OAuth App |
+| `BUILDER_GITHUB_URL`, `BUILDER_GITHUB_API_URL` | For GitHub Enterprise |
 
-`refresh_seconds` (top level, default 300, at least 30) is how often each `ref` is checked. Content
-is downloaded again only when the commit changes. A repository that fails keeps its last content, and
-its error shows at `/api/sources`.
+## Repositories
+
+Each user declares up to 10 in the **Repositories** dialog: a name (lowercase kebab-case), `owner/name`,
+the work-units folder, and optionally a branch, tag or commit. The list is kept in that browser's
+local storage; the server receives it to load the units and does not store it. Units are read when the
+page loads. A repository that fails is shown with its error; the others load.
 
 ## Work units
 
@@ -52,17 +58,15 @@ if it has a `type`, one meaning "work unit"). `index.md`, `log.md` and `README.m
 
 ## Endpoints
 
-`/` editor · `/api/units` loaded units · `/api/sources` state per repository · `/healthz` ·
-`/readyz` (ready once one repository has loaded).
+`/` editor · `/auth/login`, `/auth/callback`, `/auth/logout` · `/api/me` · `POST /api/catalog` ·
+`/healthz`.
 
 ## Security
 
-**The service has no user authentication.** Anyone who can reach it can read the titles,
-descriptions, references and logos of every declared repository, including private ones. Keep it on
-a private network or behind an authenticating proxy.
-
-The `Host` header is not checked: a DNS rebinding page could read the catalog, even when the
-service listens on loopback only.
-
-Tokens are read from the environment or a mounted file, sent only to `api_url` (not forwarded on
-redirect), and never served or logged.
+- Anyone with a GitHub account can sign in where the GitHub App allows it; they only get what GitHub
+  lets that account read. Access is checked on every load, including when a download is reused.
+- The token stays in the server's memory: never sent to the browser, written to disk or logged. The
+  browser holds a random session cookie (`HttpOnly`, `SameSite=Lax`, `Secure` on https).
+- A session lasts up to 8 hours, and ends when GitHub refuses the token. A restart signs everyone out.
+- **Run a single replica**, or use sticky sessions: sessions are not shared.
+- There is no rate limit. Put one in front of a service exposed to the internet.

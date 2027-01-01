@@ -27,6 +27,8 @@
 <svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="command">
 </svg>
 </button>
+<button type="button" id="gh-repos">Repositories</button>
+<button type="button" id="gh-logout">Sign out</button>
 <button type="button" data-act="save" class="bb-primary" title="Save in this browser (Ctrl/⌘ S)">Save</button>
 <button type="button" data-act="import" title="Import a builder file (.json) or an Excalidraw file">Import</button>
 <details class="bb-menu">
@@ -196,12 +198,27 @@
 </dialog>
 <dialog class="bb-cmdk" id="bb-cmdk" aria-label="Commands and blocks">
 </dialog>
-<script type="application/json" id="bb-data">__BUILDER_DATA__</script>
-<script src="static/icons.js">
-</script>
-<script src="static/builder.js">
-</script>
+<script type="application/json" id="bb-data"></script>
 </div>
 </main>
+<div class="gh-gate" id="gh-gate">
+<h1>Architecture builder</h1>
+<p id="gh-status" aria-live="polite">Loading…</p>
+<a class="gh-signin" id="gh-signin" href="auth/login" hidden>Sign in with GitHub</a>
+</div>
+<dialog class="gh-dialog" id="gh-dialog" aria-label="Repositories">
+<h2>Repositories</h2>
+<p>Work units are read from these repositories with your GitHub account. This list is kept in this browser only.</p>
+<form id="gh-form">
+<div id="gh-rows"></div>
+<div class="gh-actions">
+<button type="button" id="gh-add">Add a repository</button>
+<span class="gh-spacer"></span>
+<button type="button" id="gh-cancel">Cancel</button>
+<button type="submit" class="gh-primary">Save and reload</button>
+</div>
+</form>
+</dialog>
+<script src="static/boot.js"></script>
 </body>
 </html>
