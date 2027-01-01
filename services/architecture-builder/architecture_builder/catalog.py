@@ -17,6 +17,7 @@ from urllib.parse import quote
 from workunits.frontmatter import FrontmatterError, parse_frontmatter
 
 from .config import Repository
+from .github import logo_path
 
 RESERVED_FILES = {"index.md", "log.md", "readme.md"}
 CONTENT_TYPES = {
@@ -50,30 +51,34 @@ class Catalog:
 
 
 def _text(value: object) -> str:
-    return value if isinstance(value, str) else ""
+    if not isinstance(value, str):
+        return ""
+    return value.encode("utf-8", "replace").decode("utf-8")  # lone surrogates cannot be served
 
 
 def _units(snapshot: Snapshot, warnings: list[str]) -> Iterator[tuple[str, dict[str, Any]]]:
     prefix = f"{snapshot.repository.path}/" if snapshot.repository.path else ""
     for path, content in sorted(snapshot.files.items()):
-        if not path.startswith(prefix) or not path.endswith(".md"):
+        if not path.startswith(prefix) or not path.lower().endswith(".md"):
             continue
         if posixpath.basename(path).lower() in RESERVED_FILES:
             continue
         try:
             front, _ = parse_frontmatter(content.decode("utf-8-sig").replace("\r\n", "\n"))
-        except (UnicodeDecodeError, FrontmatterError) as error:
+        except (ValueError, RecursionError, FrontmatterError) as error:
             warnings.append(f"{snapshot.repository.name}: {path}: {error}")
             continue
         kind_of_document = _text((front or {}).get("type")).replace(" ", "").lower()
-        if front and _text(front.get("kind")) and kind_of_document in {"", "workunit"}:
+        if front and ":" in _text(front.get("kind")):
+            warnings.append(f"{snapshot.repository.name}: {path}: a kind cannot contain `:`")
+        elif front and _text(front.get("kind")) and kind_of_document in {"", "workunit"}:
             yield path, front
 
 
 def _name(path: str, front: dict[str, Any]) -> str:
     metadata = front.get("metadata")
     declared = _text(metadata.get("name")) if isinstance(metadata, dict) else ""
-    return declared or posixpath.basename(path)[: -len(".md")]
+    return declared or _text(posixpath.splitext(posixpath.basename(path))[0])
 
 
 def _refs(front: dict[str, Any], by_id: dict[str, tuple[str, str]]) -> list[dict[str, str]]:
@@ -83,7 +88,13 @@ def _refs(front: dict[str, Any], by_id: dict[str, tuple[str, str]]) -> list[dict
             continue
         for item in value if isinstance(value, list) else [value]:
             if isinstance(item, dict) and _text(item.get("kind")) and _text(item.get("name")):
-                refs.append({"field": field, "kind": item["kind"], "name": item["name"]})
+                refs.append(
+                    {
+                        "field": _text(field),
+                        "kind": _text(item["kind"]),
+                        "name": _text(item["name"]),
+                    }
+                )
             elif isinstance(item, str) and item in by_id:
                 kind, name = by_id[item]
                 refs.append({"field": field, "kind": kind, "name": name})
@@ -98,12 +109,10 @@ def _colors(kind: str) -> dict[str, str]:
 def _logo(
     snapshot: Snapshot, unit_path: str, value: str, logos: dict[str, tuple[str, bytes]]
 ) -> str:
-    if not value or value.startswith("https://"):
-        return value
-    if value.startswith("/"):
-        path = posixpath.normpath(value.lstrip("/"))
-    else:
-        path = posixpath.normpath(posixpath.join(posixpath.dirname(unit_path), value))
+    """Repository images only: an external URL would make every viewer call a third party."""
+    if not value:
+        return ""
+    path = logo_path(unit_path, value)
     content = snapshot.files.get(path)
     content_type = CONTENT_TYPES.get(posixpath.splitext(path)[1].lower())
     if content is None or content_type is None:
@@ -122,12 +131,12 @@ def build_catalog(snapshots: list[Snapshot]) -> Catalog:
         repository = snapshot.repository
         units = list(_units(snapshot, warnings))
         by_id = {
-            front["id"]: (front["kind"], _name(path, front))
+            front["id"]: (_text(front["kind"]), _name(path, front))
             for path, front in units
             if _text(front.get("id"))
         }
         for path, front in units:
-            kind, name = front["kind"], _name(path, front)
+            kind, name = _text(front["kind"]), _name(path, front)
             if (kind, name) in items:
                 warnings.append(f"{repository.name}: {kind}:{name} is already defined, skipped")
                 continue

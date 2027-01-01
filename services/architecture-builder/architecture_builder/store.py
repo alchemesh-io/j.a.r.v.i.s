@@ -48,13 +48,17 @@ class Store:
                 sha = resolve_sha(repository)
                 known = snapshots.get(repository.name)
                 if known is None or known.sha != sha:
-                    snapshots[repository.name] = Snapshot(
-                        repository, sha, fetch_files(repository, sha)
-                    )
+                    snapshot = Snapshot(repository, sha, fetch_files(repository, sha))
+                    build_catalog([snapshot])  # content that cannot be parsed stays out
+                    snapshots[repository.name] = snapshot
                     changed = True
             except (GitHubError, ConfigError) as error:
                 errors[repository.name] = str(error)
                 LOG.warning("%s: %s", repository.name, error)
+            except Exception as error:  # one repository must never block the others
+                # Type only: an unexpected message could quote a request header.
+                errors[repository.name] = f"unexpected {type(error).__name__}"
+                LOG.error("%s: %s", repository.name, errors[repository.name])
         if changed:
             catalog = build_catalog(
                 [snapshots[r.name] for r in self.config.repositories if r.name in snapshots]

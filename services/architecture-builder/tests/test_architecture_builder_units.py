@@ -94,9 +94,10 @@ class GitHubTests(unittest.TestCase):
     def test_keeps_only_work_units_and_images(self) -> None:
         archive = tarball(
             {
-                "units/service/a.md": b"x",
+                "units/service/a.md": b"---\nlogo: /assets/logo.svg\n---\n",
                 "other/b.md": b"x",
                 "assets/logo.svg": LOGO,
+                "docs/unused-screenshot.png": LOGO,
                 "units/code.py": b"x",
                 "units/../escape.md": b"x",
             }
@@ -151,8 +152,26 @@ class CatalogTests(unittest.TestCase):
         catalog = build_catalog([snapshot(files)])
         self.assertEqual(
             [u["logo"] for u in catalog.data["units"]],
-            ["logos/a/assets/l.svg", "logos/a/assets/l.svg", "", "https://example.com/l.svg"],
+            ["logos/a/assets/l.svg", "logos/a/assets/l.svg", "", ""],
         )
+
+    def test_hostile_content_costs_only_its_own_file(self) -> None:
+        catalog = build_catalog(
+            [
+                snapshot(
+                    {
+                        "units/ok.MD": unit("K", "ok"),
+                        "units/deep.md": b"---\nkind: a\nx: " + b"[" * 5000 + b"\n---\n",
+                        "units/surrogate.md": b'---\nkind: "\\ud800"\nlogo: l.svg\n---\n',
+                        "units/colon.md": unit('"a:b"', "c"),
+                    }
+                )
+            ]
+        )
+        json.dumps(catalog.data, ensure_ascii=False).encode()
+        render_page(catalog.data)
+        self.assertIn("ok", [u["name"] for u in catalog.data["units"]])
+        self.assertNotIn("a:b", catalog.data["kinds"])
 
 
 class StoreAndServerTests(unittest.TestCase):
@@ -192,6 +211,32 @@ class StoreAndServerTests(unittest.TestCase):
         self.assertEqual(len(self.store.catalog.data["units"]), 1)
         self.assertIn("404", self.store.sources()[0]["error"])
         self.assertNotIn("revoked", json.dumps(self.store.sources()))
+
+    def test_one_repository_cannot_block_the_others(self) -> None:
+        self.github.repos["o/bad"] = {"token": "t", "sha": "d" * 40, "files": {}}
+        bad = Repository("bad", "o/bad", "", api_url=self.github.url, token_env="T")
+        store = Store(Config((bad, *self.store.config.repositories)))
+        real = build_catalog
+
+        def explode(snapshots: list[Snapshot]) -> object:
+            if [s.repository.name for s in snapshots] == ["bad"]:
+                raise RuntimeError("secret in message")
+            return real(snapshots)
+
+        with (
+            mock.patch("architecture_builder.store.build_catalog", explode),
+            self.assertLogs("architecture_builder", "ERROR") as logs,
+        ):
+            store.refresh()
+        self.assertEqual(len(store.catalog.data["units"]), 1)
+        self.assertEqual(store.sources()[0]["error"], "unexpected RuntimeError")
+        self.assertNotIn("secret", "".join(logs.output))
+
+    def test_a_malformed_token_is_never_logged(self) -> None:
+        os.environ["T"] = "ghp_first\nghp_second"
+        with self.assertLogs("architecture_builder", "WARNING") as logs:
+            self.store.refresh()
+        self.assertNotIn("ghp_", "".join(logs.output) + json.dumps(self.store.sources()))
 
     def test_routes(self) -> None:
         server = BuilderServer(("127.0.0.1", 0), self.store)

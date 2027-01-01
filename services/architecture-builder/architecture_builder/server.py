@@ -20,8 +20,8 @@ ASSETS = {
 DATA_MARKER = "__BUILDER_DATA__"
 PAGE_CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data: blob: https:; connect-src 'self' data: https:; "
-    "object-src 'none'; base-uri 'none'; frame-ancestors 'self'"
+    "img-src 'self' data: blob:; connect-src 'self' data:; "
+    "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
 )
 # A logo is repository content: opened on its own, an SVG must not run scripts on this origin.
 LOGO_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"

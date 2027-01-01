@@ -37,6 +37,13 @@ class Repository:
     token_file: str | None = None
 
     def token(self) -> str | None:
+        value = self._read_token()
+        # Anything else is not a token, and `http.client` would quote it back in its error.
+        if value is not None and not all("!" <= char <= "~" for char in value):
+            raise ConfigError(f"{self.name}: the token contains spaces or non-ASCII characters")
+        return value
+
+    def _read_token(self) -> str | None:
         """Read at every refresh, so that a rotated secret is picked up without a restart.
 
         A declared credential that is missing is an error: never fall back to anonymous access.
@@ -49,7 +56,7 @@ class Repository:
         if self.token_file:
             try:
                 value = Path(self.token_file).read_text(encoding="utf-8").strip()
-            except OSError as error:
+            except (OSError, UnicodeDecodeError) as error:
                 raise ConfigError(f"cannot read token_file {self.token_file}") from error
             if not value:
                 raise ConfigError(f"token_file {self.token_file} is empty")

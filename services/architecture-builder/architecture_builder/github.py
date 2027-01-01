@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import http.client
 import io
+import posixpath
+import re
 import tarfile
 import urllib.error
 import urllib.request
+import zlib
+from collections.abc import Callable
 from http.client import HTTPMessage
 from typing import IO
 from urllib.parse import quote, urlsplit
@@ -17,6 +22,16 @@ MAX_ARCHIVE_BYTES = 200 * 1024 * 1024
 MAX_MARKDOWN_BYTES = 1024 * 1024
 MAX_IMAGE_BYTES = 512 * 1024
 MAX_KEPT_BYTES = 64 * 1024 * 1024
+
+
+_LOGO = re.compile(r"""^logo:[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s#]+))""", re.MULTILINE)
+
+
+def logo_path(unit_path: str, value: str) -> str:
+    """Where a `logo` points in the repository: from its root if absolute, else from the unit."""
+    if value.startswith("/"):
+        return posixpath.normpath(value.lstrip("/"))
+    return posixpath.normpath(posixpath.join(posixpath.dirname(unit_path), value))
 
 
 class GitHubError(RuntimeError):
@@ -59,8 +74,10 @@ def _get(repository: Repository, suffix: str, accept: str, limit: int) -> bytes:
             body: bytes = response.read(limit + 1)
     except urllib.error.HTTPError as error:
         raise GitHubError(f"GitHub answered {error.code} for {repository.repo}") from error
-    except (urllib.error.URLError, OSError) as error:
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
         raise GitHubError(f"cannot reach GitHub for {repository.repo}") from error
+    except ValueError:  # not chained: the message may quote a request header
+        raise GitHubError(f"cannot build the request for {repository.repo}") from None
     if len(body) > limit:
         raise GitHubError(f"{repository.repo}: response larger than {limit} bytes")
     return body
@@ -77,14 +94,13 @@ def resolve_sha(repository: Repository) -> str:
 
 
 def fetch_files(repository: Repository, sha: str) -> dict[str, bytes]:
-    """The markdown files under the work-units folder, and the images a unit may use as its logo."""
+    """The markdown files under the work-units folder, and the images they use as logos."""
     archive = _get(repository, f"tarball/{sha}", "application/vnd.github+json", MAX_ARCHIVE_BYTES)
     return extract(archive, repository)
 
 
-def extract(archive: bytes, repository: Repository) -> dict[str, bytes]:
-    """Read members into memory: nothing is written to disk, so no member name can escape."""
-    prefix = f"{repository.path}/" if repository.path else ""
+def _read(archive: bytes, repository: Repository, wanted: Callable[[str], int]) -> dict[str, bytes]:
+    """Read into memory the members `wanted` gives a size limit: nothing is written to disk."""
     files: dict[str, bytes] = {}
     kept = 0
     try:
@@ -93,14 +109,7 @@ def extract(archive: bytes, repository: Repository) -> dict[str, bytes]:
                 path = member.name.partition("/")[2]  # drop the `owner-repo-sha/` folder
                 if not member.isfile() or ".." in path.split("/"):
                     continue
-                lower = path.lower()
-                if lower.endswith(".md") and path.startswith(prefix):
-                    limit = MAX_MARKDOWN_BYTES
-                elif lower.endswith(IMAGE_SUFFIXES):
-                    limit = MAX_IMAGE_BYTES
-                else:
-                    continue
-                if member.size > limit:
+                if member.size > wanted(path) or not path.isprintable():
                     continue
                 kept += member.size
                 if kept > MAX_KEPT_BYTES:
@@ -108,6 +117,27 @@ def extract(archive: bytes, repository: Repository) -> dict[str, bytes]:
                 handle = tar.extractfile(member)
                 if handle is not None:
                     files[path] = handle.read()
-    except tarfile.TarError as error:
+    except (tarfile.TarError, EOFError, OSError, zlib.error) as error:
         raise GitHubError(f"{repository.repo}: invalid archive") from error
+    return files
+
+
+def extract(archive: bytes, repository: Repository) -> dict[str, bytes]:
+    """The work units first, then only the images they reference."""
+    prefix = f"{repository.path}/" if repository.path else ""
+
+    def unit(path: str) -> int:
+        return (
+            MAX_MARKDOWN_BYTES if path.startswith(prefix) and path.lower().endswith(".md") else -1
+        )
+
+    files = _read(archive, repository, unit)
+    logos = {
+        logo_path(path, next(filter(None, match.groups())))
+        for path, content in files.items()
+        for match in _LOGO.finditer(content.decode("utf-8", "replace"))
+    }
+    logos = {path for path in logos if path.lower().endswith(IMAGE_SUFFIXES)}
+    if logos:
+        files |= _read(archive, repository, lambda path: MAX_IMAGE_BYTES if path in logos else -1)
     return files

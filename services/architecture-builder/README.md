@@ -47,8 +47,8 @@ if it has a `type`, one meaning "work unit"). `index.md`, `log.md` and `README.m
   declared first wins.
 - References: any `{ kind, name }` value, or a value equal to the `id` of another unit of the same
   repository (`parent: WU-001`).
-- `logo`: an https URL, or an image of the same repository (absolute from its root, or relative to
-  the unit), up to 512 KB.
+- `logo`: an image of the same repository (absolute from its root, or relative to the unit), up to
+  512 KB. External URLs are ignored, so that viewing never calls a third party.
 
 ## Endpoints
 
@@ -60,6 +60,9 @@ if it has a `type`, one meaning "work unit"). `index.md`, `log.md` and `README.m
 **The service has no user authentication.** Anyone who can reach it can read the titles,
 descriptions, references and logos of every declared repository, including private ones. Keep it on
 a private network or behind an authenticating proxy.
+
+The `Host` header is not checked: a DNS rebinding page could read the catalog, even when the
+service listens on loopback only.
 
 Tokens are read from the environment or a mounted file, sent only to `api_url` (not forwarded on
 redirect), and never served or logged.

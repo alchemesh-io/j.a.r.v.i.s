@@ -11,8 +11,8 @@
  */
 (() => {
   const app = document.getElementById("bb-app");
-  const QS = new URLSearchParams(location.search), RO = QS.get("embed") === "1";            // RO: the read-only viewer shown inside a document
-  const SRC = (() => { const q = QS.get("src") || QS.get("open") || ""; return q && !q.includes("..") && !q.startsWith("/") && !/^[a-z][a-z0-9+.-]*:/i.test(q) && /\.json$/i.test(q) ? q : ""; })();   // a diagram file of the site, relative to its root
+  const QS = new URLSearchParams(location.search), RO = false;                               // RO: read-only viewer, not offered by this service
+  const SRC = "";                                                                  // no diagram is ever loaded from a URL
   if (RO) { app.classList.add("bb-embed"); document.documentElement.classList.add("bb-embedded"); }
   if (!app) return;
   // Feature switch, off by default: ?layers=1 turns the layer system on in this browser (kept in localStorage), ?layers=0 turns it off again.
@@ -1906,7 +1906,7 @@
   function pasteText(txt) {
     if (!txt || !txt.startsWith(CLIP)) return false;
     try {
-      const o = JSON.parse(txt.slice(CLIP.length));
+      const o = clean(JSON.parse(txt.slice(CLIP.length)));
       pasteN = txt === lastClip ? pasteN + 1 : 1; lastClip = txt;
       const map = new Map(), d = 30 * pasteN, copies = o.nodes.map((q) => { const c = { ...q, id: uid(), x: q.x + d, y: q.y + d }; map.set(q.id, c.id); return c; });
       pushHistory();
@@ -2538,7 +2538,24 @@
     try { localStorage.setItem("bb.diagrams", JSON.stringify(lib)); autosaveNow(); dirty = false; flash(`Saved in this browser at ${stamp()}`); }
     catch { flash("Could not save: the browser storage is full or blocked. Use Export."); }
   }
-  function load(d) {
+  // a diagram may come from a file someone else wrote: ids, colours and numbers are interpolated into markup, so only
+  // their expected form gets through (the free texts are escaped where they are drawn)
+  const TEXT_KEYS = new Set(["label", "sub", "name", "title", "field", "kind", "unit"]);
+  const NUMBER_KEYS = new Set(["x", "y", "w", "h", "k", "s", "size", "width", "fullH", "step", "opacity"]);
+  const COLOR_KEYS = new Set(["fill", "stroke", "color"]);
+  function clean(v, key = "") {
+    if (Array.isArray(v)) return v.map((x) => clean(x, key)).filter((x) => x !== undefined);
+    if (v && typeof v === "object") {
+      return Object.fromEntries(Object.entries(v).filter(([k]) => /^\w+$/.test(k) && k !== "__proto__").map(([k, x]) => [k, clean(x, k)]).filter(([, x]) => x !== undefined));
+    }
+    if (NUMBER_KEYS.has(key)) return Number.isFinite(Number(v)) ? Number(v) : undefined;
+    if (TEXT_KEYS.has(key)) return typeof v === "string" ? v : undefined;
+    if (typeof v !== "string") return v;
+    if (COLOR_KEYS.has(key)) return /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+)$/.test(v) ? v : undefined;
+    return v.replace(/[<>"'`\\]/g, "");
+  }
+  function load(input) {
+    const d = clean(input);
     closeIconPicker();
     doc = { ...blank(d.name), ...d, view: d.view || { x: 40, y: 40, k: 1 } };
     doc.nodes = (doc.nodes || []).filter((n) => n && n.id);
@@ -2683,7 +2700,7 @@
         const fr = new FileReader();
         fr.onload = () => {
           let mime = blob.type;
-          if (!/^image\//.test(mime)) mime = /\.svg(\?|$)/i.test(url) ? "image/svg+xml" : /\.png(\?|$)/i.test(url) ? "image/png" : "image/jpeg";
+          if (!/^image\/[a-z0-9.+-]+$/.test(mime)) mime = /\.svg(\?|$)/i.test(url) ? "image/svg+xml" : /\.png(\?|$)/i.test(url) ? "image/png" : "image/jpeg";
           res({ mime, dataURL: String(fr.result).replace(/^data:[^;,]*/, "data:" + mime) });
         };
         fr.onerror = rej; fr.readAsDataURL(blob);
@@ -2787,7 +2804,6 @@
     });
     const R10 = { type: 3, value: 10 }, R14 = { type: 3, value: 14 };       // the corner radii of the builder (10px blocks, 14px frames)
     const rectOf = {};
-    const origin = location.origin;
     const frames = shownNodes().filter((x) => x.type === "frame"), others = shownNodes().filter((x) => x.type !== "frame");
     const logos = new Map(await Promise.all([...new Set(others.filter((x) => x.type === "unit").map((x) => (unitOf(x) || {}).logo).filter(Boolean))].map(async (u) => [u, await logoData(u)])));
 
@@ -2821,7 +2837,7 @@
       const sh = !isUnit && nd.type === "rect" ? nd.shape || "rect" : "rect";
       const exType = sh === "ellipse" ? "ellipse" : sh === "diamond" ? "diamond" : sh === "rect" || sh === "pill" ? "rectangle" : "line";
       const exProps = { x: nd.x, y: nd.y, width: nd.w, height: nd.h, strokeColor: stroke, backgroundColor: fill === "transparent" ? "transparent" : hexA(fill, fillOp(nd)), fillStyle: exFill(nd.fillStyle), roundness: exType === "rectangle" ? R10 : null, groupIds: gid,
-        customData: { builderId: nd.id, ...(sh !== "rect" ? { shape: sh } : {}), ...(isUnit && nd.collapsed ? { collapsed: nd.collapsed } : {}), ...(isUnit && nd.compact ? { compact: true, fullHeight: nd.fullH } : {}), ...(isUnit ? { workUnit: `${nd.kind}:${nd.unit}`, url: u ? origin + "/" + u.href.replace(/^(\.\.\/|\.\/)+/, "") : undefined } : {}) } };
+        customData: { builderId: nd.id, ...(sh !== "rect" ? { shape: sh } : {}), ...(isUnit && nd.collapsed ? { collapsed: nd.collapsed } : {}), ...(isUnit && nd.compact ? { compact: true, fullHeight: nd.fullH } : {}), ...(isUnit ? { workUnit: `${nd.kind}:${nd.unit}`, url: u ? u.href : undefined } : {}) } };
       let rect;
       if (exType === "line") {
         const pts = shapePoints(nd), rel = [...pts, pts[0]].map((p) => [p[0] - nd.x, p[1] - nd.y]);
@@ -2921,7 +2937,7 @@
     };
     doc.links.filter((l) => l.z === "back").forEach(drawLink);
     shownNodes().filter((n) => n.type !== "frame").forEach((n) => {
-      if (n.type === "image") { out += `<image x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" href="${n.src}" preserveAspectRatio="none"/>`; return; }
+      if (n.type === "image") { out += `<image x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" href="${esc(n.src)}" preserveAspectRatio="none"/>`; return; }
       if (n.type === "text") {
         const DT = domNode(n.id); if (DT && DT.blocks.length) { out += domSvg(DT); return; }
         const ta = alignOf(n), fs = n.size || 16, cnt = (n.label || "Text").split("\n").length, tw = ta.h === "left" ? n.x : ta.h === "right" ? n.x + n.w : n.x + n.w / 2;
@@ -2933,13 +2949,13 @@
       const D = domNode(n.id);
       if (D && D.blocks.length) {                                                    // the text exactly as the canvas lays it out
         const u0 = unitOf(n), lg = n.type === "custom" ? iconData(n) : u0 && u0.logo ? logos.get(u0.logo) : null;
-        if (lg && D.logo) out += `<image x="${D.logo.x}" y="${D.logo.y}" width="${D.logo.w}" height="${D.logo.h}" href="${lg.dataURL}"/>`;
+        if (lg && D.logo) out += `<image x="${D.logo.x}" y="${D.logo.y}" width="${D.logo.w}" height="${D.logo.h}" href="${esc(lg.dataURL)}"/>`;
         out += domSvg(D); return;
       }
       if (isUnit || n.type === "custom" || (n.type === "rect" && n.kind)) {
         const u = unitOf(n), logo = n.type === "custom" ? iconData(n) : u && u.logo ? logos.get(u.logo) : null, L = unitLayout(n, u, !!logo);
         const ax = L.align === "left" ? L.tx : L.align === "right" ? L.tx + L.bw : L.tx + L.bw / 2, an = anchorOf[L.align];
-        if (logo) out += `<image x="${L.logoX}" y="${L.logoY}" width="${L.logo}" height="${L.logo}" href="${logo.dataURL}"/>`;
+        if (logo) out += `<image x="${L.logoX}" y="${L.logoY}" width="${L.logo}" height="${L.logo}" href="${esc(logo.dataURL)}"/>`;
         out += lines(L.title, ax, L.titleY + 13, 15, an, "#1e1e1e", 700) + (captionOf(n) ? lines(captionOf(n).toUpperCase(), ax, L.kindY + 9, 10, an, stroke, 700) : "");
         if (L.desc) out += lines(L.desc, ax, L.descY + 9, 11, an, "#495057");
       } else if (n.label) {
@@ -2960,12 +2976,18 @@
   renderPalette(); applyPanels(); renderShapes(); setPtab(ptab);
   let start = null, saved = null;
   if (!RO) try { start = JSON.parse(localStorage.getItem("bb.autosave") || "null"); saved = JSON.parse(localStorage.getItem("bb.tabs") || "null"); } catch { start = null; }
+  try {
   if (saved && Array.isArray(saved.docs) && saved.docs.length && saved.docs.every((d) => d && d.format)) {
     tabs = saved.docs.map((d) => ({ id: uid(), doc: d }));
     const ai = Math.max(0, saved.docs.findIndex((d) => start && d.name === start.name)); activeTab = tabs[ai].id;
     load(JSON.parse(JSON.stringify(tabs[ai].doc)));
     tabs.forEach((t, i) => { if (i !== ai) t.doc = { ...blank(t.doc.name), ...t.doc, groups: t.doc.groups || [] }; });
   } else load(start && start.format ? start : blank());
+  } catch (error) {                                                                 // a broken autosave must not lock the editor: set it aside and start blank
+    console.error("builder: cannot restore the last session", error);
+    try { localStorage.setItem("bb.autosave.broken", localStorage.getItem("bb.tabs") || localStorage.getItem("bb.autosave")); } catch { /* storage unavailable */ }
+    tabs = []; activeTab = null; load(blank());
+  }
   render();
   if (RO) { const op = document.getElementById("bb-embed-open"); if (op && SRC) { op.href = location.pathname + "?open=" + encodeURIComponent(SRC); op.hidden = false; } }
   function tellHeight() {                                                           // the height at which the whole diagram fits the width of the frame, for the page that embeds the viewer
