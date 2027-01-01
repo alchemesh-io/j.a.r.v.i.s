@@ -15,7 +15,6 @@ from typing import Any
 from urllib.parse import quote
 
 from .config import Repository
-from .crd import Resolver
 from .documents import Documents
 from .github import logo_path
 
@@ -152,7 +151,7 @@ def _logo(snapshot: Snapshot, unit_path: str, value: str, logos: _Logos) -> str:
     return url
 
 
-def build_catalog(snapshots: list[Snapshot], crd: Resolver | None = None) -> Catalog:
+def build_catalog(snapshots: list[Snapshot]) -> Catalog:
     """Merge the repositories, in declaration order: the first one to define a unit wins."""
     warnings: list[str] = []
     logos = _Logos()
@@ -180,17 +179,6 @@ def build_catalog(snapshots: list[Snapshot], crd: Resolver | None = None) -> Cat
                 "refs": _refs(front, by_id),
                 "source": repository.name,
             }
-            definition = _text(front.get("customResourceDefinitionRef"))
-            if kind == "Interface" and definition and crd is not None:
-                api, fields = crd.block(definition)
-                if api:
-                    items[(kind, name)]["api"] = api
-                    if api.get("kind"):
-                        items[(kind, name)]["title"] = api[
-                            "kind"
-                        ]  # the group and version have their own rows
-                if fields:
-                    items[(kind, name)]["fields"] = fields
     ordered = sorted(items.values(), key=lambda u: (_kind_rank(u["kind"]), u["title"].lower()))
     kinds = sorted(dict.fromkeys(u["kind"] for u in ordered), key=_kind_rank)
     # A cloud provider without a logo of its own shows the one of the technology it mirrors.

@@ -14,7 +14,6 @@ from contextlib import contextmanager
 
 from .catalog import Catalog, Snapshot, build_catalog
 from .config import Repository
-from .crd import Resolver
 from .github import Download, GitHubError, extract, fetch_archive, resolve_sha
 
 LOG = logging.getLogger("architecture_builder")
@@ -97,20 +96,4 @@ class Loader:
                 source["error"] = f"unexpected {type(error).__name__}"
                 LOG.error("%s: %s", repository.repo, source["error"])
             sources.append(source)
-        # CRDs are read with this user's token, once per URL, for the final catalog only.
-        resolver = (
-            Resolver(repositories[0].api_url, repositories[0].web_url, repositories[0].token)
-            if repositories
-            else None
-        )
-        if resolver:
-            resolver.prefetch(
-                [
-                    url
-                    for snapshot in snapshots
-                    for front in snapshot.documents.fronts.values()
-                    if front.get("kind") == "Interface"
-                    and isinstance(url := front.get("customResourceDefinitionRef"), str)
-                ]
-            )
-        return build_catalog(snapshots, resolver), sources
+        return build_catalog(snapshots), sources

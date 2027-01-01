@@ -14,7 +14,6 @@ from pathlib import Path
 from unittest import mock
 
 import helpers  # noqa: F401
-from architecture_builder import crd as crd_module
 from architecture_builder.auth import Sessions
 from architecture_builder.browse import list_branches, list_repositories
 from architecture_builder.catalog import Snapshot, build_catalog
@@ -259,104 +258,6 @@ class BrowseTests(unittest.TestCase):
         self.assertEqual(found, [{"repo": "o/r", "default_branch": "main", "private": False}])
 
 
-CRD = """apiVersion: apiextensions.k8s.io/v1
-kind: CustomResourceDefinition
-metadata: { name: things.example.com }
-spec:
-  group: example.com
-  names: { kind: Thing, plural: things }
-  scope: Namespaced
-  versions:
-    - name: v1
-      served: true
-      storage: true
-      schema:
-        openAPIV3Schema:
-          type: object
-          properties:
-            spec:
-              type: object
-              required: [name]
-              properties:
-                name: { type: string }
-                size: { type: integer }
-                limits:
-                  type: object
-                  properties:
-                    cpu: { type: string }
-                tags: { type: array, items: { type: string } }
-                labels: { type: object, additionalProperties: { type: string } }
-                count: { x-kubernetes-int-or-string: true }
-            status:
-              type: object
-              properties:
-                ready: { type: boolean }
-"""
-
-
-@unittest.skipUnless(crd_module.summarize(CRD), "PyYAML is not installed")
-class CrdTests(unittest.TestCase):
-    def test_block_shows_the_api_and_the_fields_of_spec_and_status(self) -> None:
-        api, rows = crd_module.block_data(CRD)
-        self.assertEqual(api, {"kind": "Thing", "group": "example.com", "version": "v1"})
-        self.assertEqual(
-            [(r["name"], r["depth"], r["type"], r["required"], r["kids"]) for r in rows],
-            [
-                ("fields", 0, "", False, 7),
-                ("name", 1, "string", True, 0),
-                ("size", 1, "integer", False, 0),
-                ("limits", 1, "object", False, 1),
-                ("cpu", 2, "string", False, 0),
-                ("tags", 1, "array of string", False, 0),
-                ("labels", 1, "map of string", False, 0),
-                ("count", 1, "int or string", False, 0),
-                ("status", 0, "", False, 1),
-                ("ready", 1, "boolean", False, 0),
-            ],
-        )
-
-    def test_aliases_cannot_expand_without_limit(self) -> None:
-        bomb = "".join(
-            f"x{i}: &a{i} {{ type: object, properties: {{ {', '.join(f'p{j}: *a{i - 1}' for j in range(8))} }} }}\n"
-            for i in range(1, 10)
-        )
-        text = (
-            "x0: &a0 { type: string }\n" + bomb + "kind: CustomResourceDefinition\n"
-            "spec: { group: g, names: { kind: K }, versions: [ { name: v1, storage: true, schema: "
-            "{ openAPIV3Schema: { properties: { spec: *a9 } } } } ] }\n"
-        )
-        _, rows = crd_module.block_data(text)
-        self.assertLessEqual(len(rows), crd_module.MAX_FIELDS + 2)
-
-    def test_a_templated_crd_keeps_its_kind_and_group(self) -> None:
-        api, rows = crd_module.block_data("  kind: HelmThing\n  group: helm.example.com\n")
-        self.assertEqual((api, rows), ({"kind": "HelmThing", "group": "helm.example.com"}, []))
-
-    def test_an_interface_block_carries_its_crd(self) -> None:
-        files = {
-            "units/interface/thing.md": unit(
-                "Interface",
-                "thing",
-                "customResourceDefinitionRef: https://github.com/o/c/blob/main/crd.yaml\n",
-            )
-        }
-        resolver = crd_module.Resolver("https://api.example.com", "https://github.com", "t")
-        with mock.patch("architecture_builder.crd.api_get") as api_get:
-            import base64
-
-            api_get.return_value = json.dumps(
-                {"encoding": "base64", "content": base64.b64encode(CRD.encode()).decode()}
-            ).encode()
-            catalog = build_catalog([snapshot(files)], resolver)
-            build_catalog([snapshot(files)], resolver)
-        self.assertEqual(api_get.call_count, 1)  # once per URL for the load
-        (thing,) = catalog.data["units"]
-        self.assertEqual(thing["title"], "Thing")
-        self.assertEqual(thing["api"], {"kind": "Thing", "group": "example.com", "version": "v1"})
-        self.assertEqual(thing["fields"][0]["kids"], 7)
-        self.assertIn("/repos/o/c/contents/crd.yaml?ref=main", api_get.call_args[0][1])
-
-
 class LimitTests(unittest.TestCase):
     def test_one_account_cannot_push_others_out(self) -> None:
         sessions = Sessions()
@@ -450,7 +351,7 @@ class LoaderTests(unittest.TestCase):
         self.github.repos["o/bad"] = {"readers": {"alice"}, "sha": "d" * 40, "files": {}}
         real = build_catalog
 
-        def explode(snapshots: list[Snapshot], crd: object = None) -> object:
+        def explode(snapshots: list[Snapshot]) -> object:
             if [s.repository.name for s in snapshots] == ["bad"]:
                 raise RuntimeError("secret in message")
             return real(snapshots)

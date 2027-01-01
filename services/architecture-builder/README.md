@@ -26,7 +26,7 @@ docker run --rm -p 127.0.0.1:8080:8080 -e BUILDER_PUBLIC_URL \
   -e BUILDER_GITHUB_CLIENT_ID -e BUILDER_GITHUB_CLIENT_SECRET architecture-builder
 ```
 
-Without Docker (Python 3.12+; PyYAML for the CRD fields of interface blocks):
+Without Docker (Python 3.12+, no dependency):
 `cd services/architecture-builder && python3 -m architecture_builder`.
 
 | Variable | Meaning |
@@ -56,10 +56,6 @@ if it has a `type`, one meaning "work unit"). `index.md`, `log.md` and `README.m
   repository (`parent: WU-001`).
 - `logo`: an image of the same repository (absolute from its root, or relative to the unit), up to
   512 KB. External URLs are ignored, so that viewing never calls a third party.
-
-An `Interface` with a `customResourceDefinitionRef` (a GitHub file URL) shows the kind, group,
-version and `spec` and `status` fields of that CRD, read with your account: install the GitHub App on
-the repositories that hold the CRDs too, or the block keeps only its link.
 
 ## Endpoints
 
