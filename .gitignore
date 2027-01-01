@@ -11,3 +11,6 @@ __pycache__/
 .coverage
 .mypy_cache/
 .ruff_cache/
+
+# Local repository declarations of the architecture builder
+repositories.toml

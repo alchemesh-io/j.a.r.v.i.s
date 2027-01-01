@@ -13,6 +13,11 @@ J.A.R.V.I.S — an all-in-one AI SDLC framework platform.
 
 All architecture and design rules, decisions, references, work units, and glossary terms live under [`governance/design-architecture/`](governance/design-architecture/index.md) in [Open Knowledge Format (OKF) v0.3](governance/design-architecture/plugins/architecture-design/skills/architecture-design-reference/references/okf.md).
 
+## Architecture builder
+
+A standalone diagram editor built from the work units of one or several GitHub repositories: see
+[services/architecture-builder](services/architecture-builder/README.md).
+
 ## Development
 
 ```bash

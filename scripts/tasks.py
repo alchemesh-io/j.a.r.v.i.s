@@ -15,7 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WORK_UNITS = "governance/design-architecture/architecture/work-units"
-UNIT_TESTS = (f"{WORK_UNITS}/tests", "tests/unit")
+BUILDER = "services/architecture-builder"
+UNIT_TESTS = (f"{WORK_UNITS}/tests", "tests/unit", f"{BUILDER}/tests")
 
 
 class TaskError(Exception):
@@ -124,7 +125,15 @@ def fmt() -> None:
 
 def security() -> None:
     """static analysis, secret scan, dependency audit"""
-    _tool("bandit", "-q", "-r", ".github/scripts", f"{WORK_UNITS}/workunits", "-ll")
+    _tool(
+        "bandit",
+        "-q",
+        "-r",
+        ".github/scripts",
+        f"{WORK_UNITS}/workunits",
+        f"{BUILDER}/architecture_builder",
+        "-ll",
+    )
     listing = subprocess.run(
         ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True
     ).stdout

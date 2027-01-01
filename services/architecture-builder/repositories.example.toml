@@ -1,0 +1,18 @@
+# Copy to repositories.toml. Credentials are referenced, never written here.
+refresh_seconds = 300
+
+[[repositories]]
+name = "jarvis"                      # unique, used in logo URLs and warnings
+repo = "alchemesh-io/j.a.r.v.i.s"
+path = "governance/design-architecture/architecture/work-units"
+ref = "main"                         # branch, tag or commit; default: the default branch
+token_env = "GITHUB_TOKEN"
+
+# A second repository with its own credential, read from a mounted secret, on GitHub Enterprise.
+# [[repositories]]
+# name = "other"
+# repo = "owner/name"
+# path = "architecture/work-units"
+# token_file = "/run/secrets/other-token"
+# api_url = "https://github.example.com/api/v3"
+# web_url = "https://github.example.com"

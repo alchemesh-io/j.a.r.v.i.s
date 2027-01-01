@@ -1,0 +1,7 @@
+# Allow list: only what the Dockerfile copies reaches the build context.
+*
+!governance/design-architecture/architecture/work-units/workunits
+!services/architecture-builder/architecture_builder
+!services/architecture-builder/static
+**/__pycache__
+**/*.pyc
