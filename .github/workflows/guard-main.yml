@@ -1,15 +1,12 @@
 name: Guard main
 
-# Compensating, detective control for the missing branch rules. This repository is private on the GitHub Free
-# plan, which refuses rulesets and branch protection, so nothing can block a bad push to main. This workflow
-# audits every push to main instead and fails loudly when the history shows a direct push, a force-push, an
-# unsigned commit, a pull request without an independent approval, or a head where `Required checks` did not pass.
-# It is the evidence behind the `github-plan-limit` exception in .agent-readiness.json: when the plan allows
-# rulesets, enable them, delete the exception and keep this workflow as an audit trail.
+# Detective audit trail for main. While alchemesh-io/j.a.r.v.i.s is public and protected by the active
+# `Protect main` ruleset, this workflow audits every push to main and fails loudly if history shows a
+# direct push, a force-push, an unsigned commit, a pull request without an independent approval, or a
+# head where `Required checks` did not pass.
 #
-# Baseline: history up to the merge commit 4e9af2d7 (PR #2) is accepted and not re-audited. PR #2's head failed
-# `Required checks` because the guard itself tripped ruff UP017 (datetime.timezone.utc on Python 3.12); that is
-# fixed in this change. Everything pushed after the baseline is audited.
+# Baseline: history up to the initial bootstrap commit ceb184de is accepted and not re-audited.
+# Everything pushed after the baseline is audited.
 
 on:
   push:
@@ -36,7 +33,7 @@ jobs:
           sparse-checkout: .github/scripts
       - name: Audit the pushed commits
         if: github.event_name == 'push'
-        run: python3 .github/scripts/guard.py --repo "$GITHUB_REPOSITORY" --branch main --before "${{ github.event.before }}" --after "${{ github.sha }}" --baseline 4e9af2d72915bec5a9ffed2c93e4025b2bdb4f4e
+        run: python3 .github/scripts/guard.py --repo "$GITHUB_REPOSITORY" --branch main --before "${{ github.event.before }}" --after "${{ github.sha }}" --baseline ceb184de0a31242082745945ed278889f6f554cf
       - name: Audit the last two days
         if: github.event_name != 'push'
-        run: python3 .github/scripts/guard.py --repo "$GITHUB_REPOSITORY" --branch main --since-days 2 --baseline 4e9af2d72915bec5a9ffed2c93e4025b2bdb4f4e
+        run: python3 .github/scripts/guard.py --repo "$GITHUB_REPOSITORY" --branch main --since-days 2 --baseline ceb184de0a31242082745945ed278889f6f554cf
