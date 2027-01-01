@@ -15,11 +15,15 @@ from typing import Any
 from urllib.parse import quote
 
 from .config import Repository
+from .diagrams import SUFFIXES as DIAGRAM_SUFFIXES
+from .diagrams import describe
 from .documents import Documents
 from .github import logo_path
 
 MAX_LOGO_BYTES = 4 * 1024 * 1024  # held by every session that shows them, URLs included
 MAX_LOGOS = 500
+MAX_DIAGRAMS = 200
+MAX_DIAGRAMS_BYTES = 4 * 1024 * 1024  # held by every session that lists them
 CONTENT_TYPES = {
     ".svg": "image/svg+xml",
     ".png": "image/png",
@@ -73,6 +77,7 @@ class Catalog:
     data: dict[str, Any]
     logos: dict[str, tuple[str, bytes]]
     warnings: list[str]
+    diagrams: dict[str, tuple[str, bytes]]
 
 
 def _text(value: object) -> str:
@@ -151,6 +156,36 @@ def _logo(snapshot: Snapshot, unit_path: str, value: str, logos: _Logos) -> str:
     return url
 
 
+def _diagrams(
+    snapshots: list[Snapshot],
+) -> tuple[list[dict[str, Any]], dict[str, tuple[str, bytes]]]:
+    """The diagrams of the repositories, as the editor lists them, and what serves each one."""
+    listed: list[dict[str, Any]] = []
+    served: dict[str, tuple[str, bytes]] = {}
+    total = 0
+    for snapshot in snapshots:
+        repository = snapshot.repository
+        for path, content in sorted(snapshot.files.items()):
+            if not path.lower().endswith(DIAGRAM_SUFFIXES):
+                continue
+            found = describe(path, content)
+            url = f"diagrams/{repository.name}/{quote(path)}"
+            size = len(url) + len(content)
+            if found and len(listed) < MAX_DIAGRAMS and total + size <= MAX_DIAGRAMS_BYTES:
+                total += size
+                served[url] = ("application/json", content)
+                listed.append(
+                    {
+                        **found,
+                        "source": repository.name,
+                        "repo": repository.repo,
+                        "path": path,
+                        "url": url,
+                    }
+                )
+    return sorted(listed, key=lambda d: (d["name"].lower(), d["path"])), served
+
+
 def build_catalog(snapshots: list[Snapshot]) -> Catalog:
     """Merge the repositories, in declaration order: the first one to define a unit wins."""
     warnings: list[str] = []
@@ -189,4 +224,5 @@ def build_catalog(snapshots: list[Snapshot]) -> Catalog:
             if technology:
                 unit["logo"] = technology["logo"]
     data = {"units": ordered, "kinds": kinds, "colors": {kind: _colors(kind) for kind in kinds}}
-    return Catalog(data=data, logos=logos.urls, warnings=warnings)
+    data["diagrams"], diagrams = _diagrams(snapshots)
+    return Catalog(data=data, logos=logos.urls, warnings=warnings, diagrams=diagrams)

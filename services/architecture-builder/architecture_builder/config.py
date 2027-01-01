@@ -26,8 +26,8 @@ class ConfigError(ValueError):
 @dataclass(frozen=True)
 class Settings:
     public_url: str
-    client_id: str
-    client_secret: str = field(repr=False)
+    client_id: str = ""  # of the GitHub App; empty: sign in with a personal access token only
+    client_secret: str = field(default="", repr=False)
     github_url: str = "https://github.com"
     api_url: str = "https://api.github.com"
     scope: str = (
@@ -44,6 +44,10 @@ class Settings:
         default = {"https": 443, "http": 80}.get(parts.scheme)
         port = f":{parts.port}" if parts.port and parts.port != default else ""
         return f"{parts.scheme}://{host}{port}"
+
+    @property
+    def has_app(self) -> bool:
+        return bool(self.client_id)
 
     @property
     def secure(self) -> bool:
@@ -72,12 +76,7 @@ def _url(value: str, key: str) -> str:
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     env = os.environ if env is None else env
 
-    def required(key: str) -> str:
-        value = env.get(key, "").strip()
-        if not value:
-            raise ConfigError(f"set {key}")
-        return value
-
+    client_id = env.get("BUILDER_GITHUB_CLIENT_ID", "").strip()
     secret_file = env.get("BUILDER_GITHUB_CLIENT_SECRET_FILE", "")
     if secret_file:
         try:
@@ -85,10 +84,13 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         except (OSError, UnicodeDecodeError) as error:
             raise ConfigError(f"cannot read {secret_file}") from error
     else:
-        secret = required("BUILDER_GITHUB_CLIENT_SECRET")
+        secret = env.get("BUILDER_GITHUB_CLIENT_SECRET", "").strip()
+    if bool(client_id) != bool(secret):
+        raise ConfigError("set both the GitHub App client ID and secret, or neither")
+    public_url = env.get("BUILDER_PUBLIC_URL", "").strip() or "http://localhost:8080"
     return Settings(
-        public_url=_url(required("BUILDER_PUBLIC_URL"), "BUILDER_PUBLIC_URL"),
-        client_id=required("BUILDER_GITHUB_CLIENT_ID"),
+        public_url=_url(public_url, "BUILDER_PUBLIC_URL"),
+        client_id=client_id,
         client_secret=secret,
         github_url=_url(env.get("BUILDER_GITHUB_URL") or Settings.github_url, "BUILDER_GITHUB_URL"),
         api_url=_url(

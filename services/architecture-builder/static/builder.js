@@ -36,8 +36,16 @@
   const svg = $("#bb-svg"), stage = $("#bb-stage"), inspector = $("#bb-inspector"), nameInput = $("#bb-name");
   const NS = "http://www.w3.org/2000/svg";
   const SIZES = { unit: [230, 84], custom: [230, 84], rect: [170, 84], frame: [440, 280], text: [170, 30] };
-  const SWATCHES = [["#ffffff", "#1e1e1e"], ["#e9ecef", "#495057"], ["#ffc9c9", "#e03131"], ["#ffd8a8", "#e8590c"], ["#ffec99", "#f08c00"],
-                    ["#b2f2bb", "#2f9e44"], ["#a5d8ff", "#1971c2"], ["#d0bfff", "#6741d9"], ["transparent", "#868e96"]];
+  // backgrounds: white and greys, then each hue in three strengths, and one strong dark row; borders: one row of each
+  const BACKGROUNDS = ["#ffffff", "#f1f3f5", "#dee2e6", "#adb5bd", "#495057", "#1e1e1e", "transparent",
+    "#ffe3e3", "#fcc2d7", "#eebefa", "#d0bfff", "#bac8ff", "#a5d8ff", "#99e9f2",
+    "#96f2d7", "#b2f2bb", "#d8f5a2", "#ffec99", "#ffd8a8", "#ffc9c9", "#e8dcd5",
+    "#ffa8a8", "#faa2c1", "#e599f7", "#b197fc", "#91a7ff", "#74c0fc", "#66d9e8",
+    "#63e6be", "#8ce99a", "#c0eb75", "#ffe066", "#ffc078", "#ff8787", "#bcaaa4",
+    "#c92a2a", "#a61e4d", "#862e9c", "#5f3dc4", "#364fc7", "#1864ab", "#0b7285",
+    "#087f5b", "#2b8a3e", "#5c940d", "#e67700", "#d9480f", "#e03131", "#5d4037"];
+  const BORDERS = ["#1e1e1e", "#868e96", "#e03131", "#c2255c", "#9c36b5", "#6741d9", "#3b5bdb",
+    "#1971c2", "#0c8599", "#099268", "#2f9e44", "#66a80f", "#f08c00", "#e8590c", "#795548", "#ffffff", "transparent"];
   const LINK_COLORS = ["#495057", "#e03131", "#e8590c", "#2f9e44", "#1971c2", "#6741d9"];
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const uid = () => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 5);
@@ -353,6 +361,9 @@
   const frameFill = (n) => (n.fill && (n.fill !== "#ffffff" || isFinite(n.fillOpacity)) ? n.fill : "transparent");
   const hexA = (c, a) => (a >= 1 || !/^#[0-9a-f]{6}$/i.test(c || "") ? c : c + Math.round(a * 255).toString(16).padStart(2, "0"));   // Excalidraw takes the opacity of a background inside its colour
   const FILL_STYLES = [["solid", "Solid"], ["hatch", "Hatch"], ["cross", "Cross"], ["dots", "Dots"], ["dashed", "Dashed"]];
+  // text on a dark background is written in white
+  const isDark = (c) => { const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(c || ""); return !!m && 0.2126 * parseInt(m[1], 16) + 0.7152 * parseInt(m[2], 16) + 0.0722 * parseInt(m[3], 16) < 128; };
+  const darkBlock = (n) => n.type !== "frame" && n.type !== "text" && n.type !== "image" && isDark(n.fill) && fillOp(n) >= 0.5 && (!n.fillStyle || n.fillStyle === "solid");
   const strokeHex = (c) => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : "#495057");
   const patId = (st, c) => `bbp-${st}-${strokeHex(c).slice(1)}`;
   const nodeStroke = (n) => (n.type === "unit" ? kindColor(n.kind).stroke : n.type === "frame" ? n.stroke || "#868e96" : n.stroke || "#1e1e1e");
@@ -616,7 +627,7 @@
     }
     const u = unitOf(n), isUnit = n.type === "unit";
     const stroke = isUnit ? kindColor(n.kind).stroke : n.stroke || "#1e1e1e";
-    const fill = isUnit ? kindColor(n.kind).fill : n.fill || "#ffffff";
+    const fill = n.fill || "#ffffff";
     let inner;
     if (isUnit) {
       const logo = u && u.logo ? `<img class="bb-logo" src="${esc(u.logo)}" alt="" draggable="false">` : "";
@@ -631,7 +642,7 @@
     }
     const raw = n.type === "rect", fo = raw ? shapeInner(n) : { x: n.x, y: n.y, w: n.w, h: n.h };
     return `<g class="bb-node bb-${n.type}${selected}" data-id="${n.id}">${raw ? shapeEl(n, fill, stroke) : `<rect class="bb-box" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="10" fill="${fillPaint(n, stroke, fill)}" fill-opacity="${fillOp(n)}" stroke="${stroke}" stroke-width="2"/>`}` +
-      `<foreignObject x="${fo.x}" y="${fo.y}" width="${fo.w}" height="${fo.h}"><div xmlns="http://www.w3.org/1999/xhtml" class="bb-fo" style="justify-content:${JUSTIFY[al.v]};align-items:${ITEMS[al.h]};text-align:${al.h}">${inner}</div></foreignObject>${isUnit ? twistSvg(n, u, stroke) : ""}</g>`;
+      `<foreignObject x="${fo.x}" y="${fo.y}" width="${fo.w}" height="${fo.h}"><div xmlns="http://www.w3.org/1999/xhtml" class="bb-fo${darkBlock(n) ? " bb-dark" : ""}" style="justify-content:${JUSTIFY[al.v]};align-items:${ITEMS[al.h]};text-align:${al.h}">${inner}</div></foreignObject>${isUnit ? twistSvg(n, u, stroke) : ""}</g>`;
   }
 
   // ---------------------------------------------------------------- step groups: numbered sequences of links, each with its own numbering style
@@ -1187,7 +1198,7 @@
       if (!d.moved || ww < 12 || hh < 12) { x = d.sx - dw / 2; y = d.sy - dh / 2; ww = dw; hh = dh; }
       pushHistory();
       const n = { id: uid(), type: d.type, shape: d.type === "rect" ? nextShape : undefined, kind: d.type === "rect" && nextKind ? nextKind : undefined, x: snap(x), y: snap(y), w: snap(ww), h: snap(hh), label: d.type === "frame" ? "Frame" : d.type === "text" ? "Text" : "",
-                  fill: d.type === "rect" ? (nextKind ? kindColor(nextKind).fill : "#ffffff") : d.type === "frame" ? "#ffffff" : undefined, stroke: d.type === "rect" ? (nextKind ? kindColor(nextKind).stroke : "#1e1e1e") : d.type === "frame" ? "#868e96" : undefined };
+                  fill: d.type === "rect" || d.type === "frame" ? "#ffffff" : undefined, stroke: d.type === "rect" ? (nextKind ? kindColor(nextKind).stroke : "#1e1e1e") : d.type === "frame" ? "#868e96" : undefined };
       if (n.type === "custom") Object.assign(n, customDefaults());
       doc.nodes.push(n);
       sel = new Set([n.id]); selLink = null; tool = "select";
@@ -1336,7 +1347,7 @@
     const v = doc.view, sr = stage.getBoundingClientRect(), r = svg.getBoundingClientRect(), al = alignOf(n), u = unitOf(n);
     let fill = "transparent", stroke = "transparent", html, initial, x = n.x, y = n.y, w = n.w, h = n.h, radius = 10, style = "";
     if (n.type === "unit") {
-      stroke = kindColor(n.kind).stroke; fill = kindColor(n.kind).fill; initial = n.label || (u ? u.title : "");
+      stroke = kindColor(n.kind).stroke; fill = n.fill || "#ffffff"; initial = n.label || (u ? u.title : "");
       const logo = u && u.logo ? `<img class="bb-logo" src="${esc(u.logo)}" alt="" draggable="false">` : "";
       const desc = n.details && u && u.description ? `<div class="bb-desc">${esc(u.description)}</div>` : "";
       html = `<div class="bb-card">${logo}<div class="bb-ct"><b class="bb-edit-me"></b><i style="color:${stroke}">${esc(n.kind)}</i></div></div>${desc}${fieldsHtml(u, n)}`;
@@ -1359,7 +1370,7 @@
     }
     if (n.type === "unit" || n.type === "custom" || n.type === "rect" || n.type === "text") { editingId = n.id; render(); fill = "transparent"; stroke = "transparent"; }   // the block keeps its background rendering; only its own text is hidden while the editor shows it
     const box = document.createElement("div");
-    box.className = "bb-edit";
+    box.className = darkBlock(n) ? "bb-edit bb-dark" : "bb-edit";
     box.style.cssText = `left:${r.left - sr.left + x * v.k + v.x}px;top:${r.top - sr.top + y * v.k + v.y}px;width:${w}px;height:${h}px;transform:scale(${v.k});background:${fill};border:2px solid ${stroke};border-radius:${radius}px;` +
       `justify-content:${n.type === "frame" ? "center" : JUSTIFY[al.v]};align-items:${ITEMS[al.h]};text-align:${al.h};${style}`;
     box.innerHTML = html;
@@ -1399,8 +1410,31 @@
 
   // ---------------------------------------------------------------- inspector
   function field(label, html) { return `<label class="bb-f"><span>${label}</span>${html}</label>`; }
-  function swatches(current, attr) {
-    return `<div class="bb-swatches">${SWATCHES.map(([f, s]) => `<button type="button" class="bb-sw" ${attr}="${f}" data-stroke="${s}" aria-pressed="${f === current}" title="${f}" style="background:${f === "transparent" ? "repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 50%/10px 10px" : f};border-color:${s}"></button>`).join("")}</div>`;
+  function swatches(colors, current, attr) {
+    const checker = "repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 50%/10px 10px";
+    return `<div class="bb-swatches">${colors.map((c) => `<button type="button" class="bb-sw" ${attr}="${c}" aria-pressed="${c === current}" title="${c}" aria-label="${c}" style="background:${c === "transparent" ? checker : c}"></button>`).join("")}</div>`;
+  }
+  // background of the selected blocks, and their border (a work unit's border is the colour of its kind)
+  function colorHtml(nodes) {
+    const ns = nodes.filter((n) => n.type !== "text" && n.type !== "image"); if (!ns.length) return "";
+    const common = (get) => (ns.every((n) => get(n) === get(ns[0])) ? get(ns[0]) : "");
+    const row = (label, what, colors, current) => {
+      const hex = /^#[0-9a-f]{6}$/i.test(current) ? current : "#ffffff";
+      return `<div class="bb-f"><span>${label}</span>${swatches(colors, current, `data-${what}`)}` +
+        `<div class="bb-custom"><label title="Any colour"><input type="color" data-color="${what}" value="${hex}"> Custom</label><button type="button" data-creset="${what}">Default</button></div></div>`;
+    };
+    return row("Background", "bg", BACKGROUNDS, common((n) => n.fill || "#ffffff")) +
+      (ns.every((n) => n.type !== "unit") ? row("Border", "border", BORDERS, common((n) => n.stroke || (n.type === "frame" ? "#868e96" : "#1e1e1e"))) : "");
+  }
+  function setColor(what, value) {                                                  // value "" puts the default back
+    const ns = [...sel].map(nodeById).filter((n) => n && n.type !== "text" && n.type !== "image" && !(what === "border" && n.type === "unit"));
+    if (!ns.length) return;
+    pushHistory();
+    ns.forEach((n) => {
+      if (what === "bg") { if (value) n.fill = value; else if (n.type === "unit") delete n.fill; else n.fill = "#ffffff"; }
+      else n.stroke = value || (n.kind ? kindColor(n.kind).stroke : n.type === "frame" ? "#868e96" : "#1e1e1e");
+    });
+    changed(); renderInspector();
   }
   // References and Used by of a unit block, filterable (title, kind and name of the link)
   let relQuery = "", relFor = "";
@@ -1487,7 +1521,7 @@
       return;
     }
     if (nodes.length > 1) {
-      inspector.innerHTML = `<h3>${nodes.length} blocks</h3>${opacityHtml(nodes)}${bgStyleHtml(nodes)}${alignHtml(nodes)}${orderHtml()}${groupHtml()}${clipRow()}<div class="bb-row"><button type="button" data-ia="dup">Duplicate</button><button type="button" data-ia="del" class="bb-danger">Delete</button></div>` +
+      inspector.innerHTML = `<h3>${nodes.length} blocks</h3>${colorHtml(nodes)}${opacityHtml(nodes)}${bgStyleHtml(nodes)}${alignHtml(nodes)}${orderHtml()}${groupHtml()}${clipRow()}<div class="bb-row"><button type="button" data-ia="dup">Duplicate</button><button type="button" data-ia="del" class="bb-danger">Delete</button></div>` +
         `<div class="bb-row"><button type="button" data-ia="align-left">Align left</button><button type="button" data-ia="align-top">Align top</button></div>` +
         `<div class="bb-row"><button type="button" data-ia="spread-h">Spread ↔</button><button type="button" data-ia="spread-v">Spread ↕</button></div>`;
       return;
@@ -1507,7 +1541,7 @@
               field("Title", `<input data-nf="label" value="${esc(n.label || "")}">`) +
               field("Subtitle", `<input data-nf="sub" value="${esc(n.sub || "")}">`) +
               `<div class="bb-f"><span>Icon</span><button type="button" class="bb-iconbtn" data-pickicon aria-haspopup="dialog"><span class="bb-iconprev">${customIcon(n, "bb-i")}</span>${n.icon ? "Change icon…" : "Choose an icon…"}</button></div>` +
-              `<div class="bb-f"><span>Colour</span>${swatches(n.fill || "#ffffff", "data-fill")}</div>`;
+              "";
     } else if (n.type === "image") {
       html += `<h3>Image</h3><p class="bb-sub">Paste, drop or pick another image to add more. Hold Shift while resizing to stretch it.</p>` +
               `<label class="bb-check"><input type="checkbox" data-nf="lock"${n.lock !== false ? " checked" : ""}> Keep the proportions</label>`;
@@ -1516,10 +1550,9 @@
               field(n.type === "text" ? "Text" : "Label", `<textarea data-nf="label" rows="3">${esc(n.label || "")}</textarea>`) +
               (n.type === "rect" ? `<div class="bb-f"><span>Kind</span>${kindSelect(n.kind || "", "data-rawkind")}</div>` : "") +
               (n.type === "rect" ? `<div class="bb-f"><span>Shape</span><div class="bb-shapegrid">${shapeButtons(n.shape || "rect", "data-shape")}</div></div>` : "") +
-              (n.type !== "text" ? `<div class="bb-f"><span>Colour</span>${swatches(n.fill || "#ffffff", "data-fill")}</div>` : "") +
               field("Font size", `<input type="number" data-nf="size" min="8" max="64" value="${n.size || (n.type === "text" ? 16 : 15)}">`);
     }
-    html += opacityHtml([n]) + bgStyleHtml([n]);
+    html += colorHtml([n]) + opacityHtml([n]) + bgStyleHtml([n]);
     if (n.type !== "image") html += alignHtml([n]);
     html += `<div class="bb-dims">${["x", "y", "w", "h"].map((k) => field(k === "w" ? "Width" : k === "h" ? "Height" : k.toUpperCase(), `<input type="number" data-nf="${k}" value="${Math.round(n[k])}" step="10">`)).join("")}</div>` +
             orderHtml() + groupHtml() +
@@ -1589,7 +1622,7 @@
     if (t.dataset && t.dataset.rawkind !== undefined) {
       const ns = [...sel].map(nodeById).filter((q) => q && q.type === "rect"); if (!ns.length) return;
       pushHistory();
-      ns.forEach((q) => { if (t.value) { q.kind = t.value; q.fill = kindColor(t.value).fill; q.stroke = kindColor(t.value).stroke; } else { delete q.kind; q.fill = "#ffffff"; q.stroke = "#1e1e1e"; } });
+      ns.forEach((q) => { if (t.value) { q.kind = t.value; q.stroke = kindColor(t.value).stroke; } else { delete q.kind; q.fill = "#ffffff"; q.stroke = "#1e1e1e"; } });
       changed(); return;
     }
     if (t.dataset && t.dataset.lstepn !== undefined && selLink) { const l = doc.links.find((x) => x.id === selLink); if (l) setStepNumber(l, t.dataset.gid, parseInt(t.value, 10)); return; }
@@ -1602,6 +1635,7 @@
     }
   });
   inspector.addEventListener("focusout", () => { typing = false; });
+  inspector.addEventListener("change", (ev) => { if (ev.target.dataset && ev.target.dataset.color) setColor(ev.target.dataset.color, ev.target.value); });
 
   inspector.addEventListener("click", (ev) => {
     const b = ev.target.closest("button");
@@ -1609,7 +1643,9 @@
     const n = sel.size === 1 ? nodeById([...sel][0]) : null;
     if (b.dataset.pickicon !== undefined && n) { toggleIconPicker(n.id, b); return; }
     if (b.dataset.fc && n) { pushHistory(); setAllFields(n, b.dataset.fc === "collapse"); changed(); renderInspector(); return; }
-    if (b.dataset.fill && n) { pushHistory(); n.fill = b.dataset.fill; n.stroke = b.dataset.stroke; delete n.kind; changed(); return; }
+    if (b.dataset.bg) { setColor("bg", b.dataset.bg); return; }
+    if (b.dataset.border) { setColor("border", b.dataset.border); return; }
+    if (b.dataset.creset) { setColor(b.dataset.creset, ""); return; }
     if (b.dataset.lcolor && selLink) { pushHistory(); const l = doc.links.find((x) => x.id === selLink); l.color = b.dataset.lcolor; rememberLinkStyle(l); changed(); return; }
     if (b.dataset.lstyle && selLink) { pushHistory(); const l = doc.links.find((x) => x.id === selLink); l[b.dataset.lstyle] = b.dataset.lstyle === "width" ? parseFloat(b.dataset.v) : b.dataset.v; rememberLinkStyle(l); changed(); return; }
     if (b.dataset.clip) { clipButton(b.dataset.clip); return; }
@@ -2614,6 +2650,7 @@
       ? `<span class="bb-tab bb-on"><input class="bb-tab-name" data-tabname value="${esc(t.doc.name)}" size="${Math.max(8, Math.min(28, (t.doc.name || "").length + 1))}" aria-label="Diagram name" spellcheck="false">${one ? "" : `<button type="button" class="bb-tab-x" data-tabx="${t.id}" title="Close" aria-label="Close">×</button>`}</span>`
       : `<span class="bb-tab"><button type="button" data-tab="${t.id}" title="${esc(t.doc.name)}">${esc(t.doc.name || "Untitled")}</button><button type="button" class="bb-tab-x" data-tabx="${t.id}" title="Close" aria-label="Close ${esc(t.doc.name)}">×</button></span>`).join("") +
       `<button type="button" class="bb-tab-add" data-tabnew="1" title="New diagram in a tab" aria-label="New diagram in a tab">+</button>`;
+    const on = el.querySelector(".bb-on"); if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
   $("#bb-tabs").addEventListener("input", (ev) => {
     if (!ev.target.matches("[data-tabname]")) return;
@@ -2841,7 +2878,7 @@
         els.push(e); rectOf[nd.id] = e; return;
       }
       const u = unitOf(nd), isUnit = nd.type === "unit";
-      const stroke = isUnit ? kindColor(nd.kind).stroke : nd.stroke || "#1e1e1e", fill = isUnit ? kindColor(nd.kind).fill : nd.fill || "#ffffff";
+      const stroke = isUnit ? kindColor(nd.kind).stroke : nd.stroke || "#1e1e1e", fill = nd.fill || "#ffffff";
       const D = domNode(nd.id), gid = isUnit || nd.kind || nd.label || nd.type === "custom" ? [uid()] : [];
       const sh = !isUnit && nd.type === "rect" ? nd.shape || "rect" : "rect";
       const exType = sh === "ellipse" ? "ellipse" : sh === "diamond" ? "diamond" : sh === "rect" || sh === "pill" ? "rectangle" : "line";
@@ -2953,7 +2990,7 @@
         const ty = (ta.v === "top" ? n.y : ta.v === "bottom" ? n.y + n.h - cnt * fs * 1.25 : n.y + (n.h - cnt * fs * 1.25) / 2) + fs;
         out += lines(n.label || "Text", tw, ty, fs, anchorOf[ta.h], "#1e1e1e"); return;
       }
-      const isUnit = n.type === "unit", stroke = isUnit ? kindColor(n.kind).stroke : n.stroke || "#1e1e1e", fill = isUnit ? kindColor(n.kind).fill : n.fill || "#ffffff";
+      const isUnit = n.type === "unit", stroke = isUnit ? kindColor(n.kind).stroke : n.stroke || "#1e1e1e", fill = n.fill || "#ffffff";
       out += !isUnit && n.type === "rect" ? shapeEl(n, fill === "transparent" ? "none" : fill, stroke) : `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="10" fill="${fillPaint(n, stroke, fill === "transparent" ? "none" : fill)}" fill-opacity="${fillOp(n)}" stroke="${stroke}" stroke-width="2"/>`;
       const D = domNode(n.id);
       if (D && D.blocks.length) {                                                    // the text exactly as the canvas lays it out

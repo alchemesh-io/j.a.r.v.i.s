@@ -27,6 +27,7 @@
 <svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="command">
 </svg>
 </button>
+<button type="button" id="gh-open-diagrams">Diagrams</button>
 <button type="button" id="gh-repos">Repositories</button>
 <button type="button" id="gh-logout">Sign out</button>
 <button type="button" data-act="save" class="bb-primary" title="Save in this browser (Ctrl/⌘ S)">Save</button>
@@ -204,7 +205,15 @@
 <div class="gh-gate" id="gh-gate">
 <h1>Architecture builder</h1>
 <p id="gh-status" aria-live="polite">Loading…</p>
+<div class="gh-ways" id="gh-ways" hidden>
 <a class="gh-signin" id="gh-signin" href="auth/login" hidden>Sign in with GitHub</a>
+<form id="gh-token-form">
+<label for="gh-token">Or use a personal access token</label>
+<input class="gh-input" id="gh-token" type="password" autocomplete="off" spellcheck="false" required placeholder="github_pat_… or ghp_…" aria-describedby="gh-token-help">
+<p class="gh-muted" id="gh-token-help">A fine-grained token with <b>Contents: Read-only</b> on the repositories to show. It stays in this server's memory for your session only.</p>
+<button type="submit" class="gh-signin">Sign in with the token</button>
+</form>
+</div>
 </div>
 <dialog class="gh-dialog" id="gh-dialog" aria-label="Repositories">
 <section id="gh-view-list">
@@ -239,6 +248,13 @@
 <button type="button" class="gh-primary" id="gh-use" disabled>Use this folder</button>
 </div>
 </section>
+</dialog>
+<dialog class="gh-dialog" id="gh-diagrams" aria-label="Diagrams of your repositories">
+<h2>Open a diagram</h2>
+<input type="search" class="gh-input" id="gh-diagram-q" placeholder="Search by name, block, path or repository" autocomplete="off" aria-label="Search diagrams">
+<ul class="gh-list" id="gh-diagram-list"></ul>
+<p class="gh-muted" id="gh-diagram-note" aria-live="polite"></p>
+<div class="gh-actions"><button type="button" id="gh-diagram-close">Close</button></div>
 </dialog>
 <script src="static/boot.js"></script>
 </body>

@@ -71,9 +71,13 @@ class ConfigTests(unittest.TestCase):
             env = {**ENV, "BUILDER_GITHUB_CLIENT_SECRET_FILE": f"{tmp}/s"}
             self.assertEqual(load_settings(env).client_secret, "from-file")
 
+    def test_works_without_a_github_app(self) -> None:
+        settings = load_settings({})
+        self.assertEqual((settings.has_app, settings.public_url), (False, "http://localhost:8080"))
+
     def test_refuses_unsafe_settings(self) -> None:
         for env in (
-            {},
+            {**ENV, "BUILDER_GITHUB_CLIENT_SECRET": ""},
             {**ENV, "BUILDER_PUBLIC_URL": "http://builder.example.com"},
             {**ENV, "BUILDER_GITHUB_API_URL": "ftp://x"},
             {**ENV, "BUILDER_GITHUB_CLIENT_SECRET_FILE": "/nonexistent"},
@@ -429,9 +433,18 @@ class ServerTests(unittest.TestCase):
         cookie = f'other={{"a": 1}}; session={session.value}'
         self.assertEqual(Browser(self.base).request("/api/me", headers={"Cookie": cookie})[0], 200)
 
+    def test_a_refused_token_is_neither_kept_nor_logged(self) -> None:
+        with self.assertLogs("architecture_builder", "INFO") as logs:
+            self.assertEqual(self.status("/auth/token", {"token": "ghp_wrong"}), 401)
+            for token in ("", "two words", "ghp_a\nghp_b", "é", "x" * 300, 5, None):
+                self.assertEqual(self.status("/auth/token", {"token": token}), 401, token)
+            self.assertEqual(self.status("/auth/token", {"nope": 1}), 400)
+        self.assertNotIn("ghp_", "".join(logs.output))
+        self.assertEqual(self.status("/api/me"), 401)
+
     def test_another_site_cannot_post(self) -> None:
         self.status("/auth/login")
-        for path in ("/api/catalog", "/auth/logout"):
+        for path in ("/api/catalog", "/auth/logout", "/auth/token"):
             self.assertEqual(self.status(path, self.body, Origin="https://evil.test"), 403)
         self.assertEqual(self.status("/api/me"), 200)
 

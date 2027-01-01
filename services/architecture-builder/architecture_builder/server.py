@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import browse
-from .auth import SESSION_SECONDS, Session, Sessions, finish_sign_in, start_sign_in
+from .auth import SESSION_SECONDS, Session, Sessions, finish_sign_in, start_sign_in, token_sign_in
 from .config import ConfigError, Settings, parse_repositories
 from .github import GitHubError
 from .loader import Busy, Loader, Unauthorized
@@ -72,7 +72,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.server.sessions.get(self._cookie("session"))
 
     def _signed_out(self) -> None:
-        self._json({"error": "sign in with GitHub"}, HTTPStatus.UNAUTHORIZED)
+        # `app` tells the page whether to offer "Sign in with GitHub" beside the token.
+        app = self.server.settings.has_app
+        self._json({"error": "sign in with GitHub", "app": app}, HTTPStatus.UNAUTHORIZED)
 
     # ------------------------------------------------------------------ routes
     def do_HEAD(self) -> None:
@@ -84,10 +86,10 @@ class Handler(BaseHTTPRequestHandler):
         if path in ASSETS:
             name, content_type = ASSETS[path]
             self._send((STATIC_DIR / name).read_bytes(), content_type)
-        elif path == "/auth/login":
+        elif path == "/auth/login" and self.server.settings.has_app:
             location, pending = start_sign_in(self.server.settings)
             self._redirect(location, [self._set_cookie("signin", pending, 600)])
-        elif path == "/auth/callback":
+        elif path == "/auth/callback" and self.server.settings.has_app:
             self._callback(parse_qs(url.query))
         elif path == "/healthz":
             self._json({"status": "ok"})
@@ -99,11 +101,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._signed_out()
         elif path in {"/api/repos", "/api/branches", "/api/folders"}:
             self._browse(path, parse_qs(url.query))
-        elif path.startswith("/logos/"):
+        elif path.startswith(("/logos/", "/diagrams/")):
+            # Only what the user's own load listed, looked up by exact URL.
             session = self._session()
-            logo = session.logos.get(path[1:]) if session else None
-            if logo:
-                self._send(logo[1], logo[0], csp=LOGO_CSP)
+            held = (session.logos | session.diagrams) if session else {}
+            content = held.get(path[1:])
+            if content:
+                self._send(content[1], content[0], csp=LOGO_CSP)
             else:
                 self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
         else:
@@ -115,7 +119,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "cross-origin request"}, HTTPStatus.FORBIDDEN)
             return
         path = urlsplit(self.path).path
-        if path == "/auth/logout":
+        if path == "/auth/token":
+            self._token_sign_in()
+        elif path == "/auth/logout":
             self.server.sessions.delete(self._cookie("session"))
             self._json({}, headers=[self._set_cookie("session", "", 0)])
         elif path == "/api/catalog":
@@ -146,6 +152,28 @@ class Handler(BaseHTTPRequestHandler):
                 ),
                 self._set_cookie("signin", "", 0),
             ],
+        )
+
+    def _token_sign_in(self) -> None:
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+            if not 0 < length <= MAX_BODY_BYTES:
+                raise ValueError
+            value = json.loads(self.rfile.read(length))["token"]
+        except (ValueError, KeyError, TypeError, RecursionError):
+            self._json({"error": "expected {token}"}, HTTPStatus.BAD_REQUEST)
+            return
+        try:
+            login, token = token_sign_in(self.server.settings, value)
+        except GitHubError as error:
+            # A refused token is the user's to fix, not a failure: say so, keep nothing.
+            self._json({"error": str(error)}, HTTPStatus.UNAUTHORIZED)
+            return
+        self.server.sessions.delete(self._cookie("session"))
+        LOG.info("%s signed in with a token", login)
+        session = self.server.sessions.create(login, token)
+        self._json(
+            {"login": login}, headers=[self._set_cookie("session", session, SESSION_SECONDS)]
         )
 
     def _browse(self, path: str, query: dict[str, list[str]]) -> None:
@@ -214,6 +242,7 @@ class Handler(BaseHTTPRequestHandler):
             self._signed_out()
             return
         session.logos = catalog.logos
+        session.diagrams = catalog.diagrams
         self._json({**catalog.data, "sources": sources, "warnings": catalog.warnings[:50]})
 
     # ------------------------------------------------------------------ responses

@@ -5,12 +5,26 @@
   const byId = (id) => document.getElementById(id);
   // Registered before builder.js, so that its shortcuts never act behind the open dialog. Default actions still happen.
   ["keydown", "keyup", "paste", "copy", "cut"].forEach((type) => window.addEventListener(type, (event) => {
-    if (byId("gh-dialog").open) event.stopImmediatePropagation();
+    if (document.querySelector(".gh-dialog[open]")) event.stopImmediatePropagation();
   }, true));
   const gate = byId("gh-gate"), status = byId("gh-status"), dialog = byId("gh-dialog"), rows = byId("gh-rows");
   const read = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
   const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const signedOut = () => { status.textContent = location.search.includes("signin=failed") ? "Signing in did not complete. Try again." : "Sign in to load the work units of your repositories."; byId("gh-signin").hidden = false; };
+  const signedOut = (hasApp, message = "") => {
+    status.textContent = message || (location.search.includes("signin=failed") ? "Signing in did not complete. Try again." : "Sign in to load the work units of your repositories.");
+    byId("gh-ways").hidden = false;
+    byId("gh-signin").hidden = !hasApp;
+    byId("gh-token-form").querySelector("label").textContent = hasApp ? "Or use a personal access token" : "Your personal access token";
+  };
+  byId("gh-token-form").onsubmit = async (event) => {
+    event.preventDefault();
+    const input = byId("gh-token"), hasApp = !byId("gh-signin").hidden;
+    const response = await post("auth/token", { token: input.value });
+    input.value = "";                                                  // the page never keeps the token
+    if (response.ok) { location.replace(location.pathname); return; }
+    const { error } = await response.json().catch(() => ({}));
+    signedOut(hasApp, error || "Signing in failed. Try again.");
+  };
   const script = (src) => new Promise((resolve, reject) => {
     const el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = () => reject(new Error(src)); document.body.appendChild(el);
   });
@@ -128,6 +142,34 @@
     } catch (error) { if (current === draft) byId("gh-setup-note").textContent = error.message; }
   }
 
+  // ---------------------------------------------------------------- diagrams found in the repositories
+  const DIAGRAMS_SHOWN = 100;
+  let diagrams = [];
+  function listDiagrams() {
+    const words = byId("gh-diagram-q").value.toLowerCase().split(/\s+/).filter(Boolean);
+    const found = diagrams.filter((d) => { const hay = `${d.name} ${d.words} ${d.path} ${d.repo}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
+    byId("gh-diagram-list").replaceChildren(...found.slice(0, DIAGRAMS_SHOWN).map((d) => el("li", {}, el("button", { type: "button", onclick: () => openDiagram(d) },
+      el("span", {}, el("strong", { textContent: d.name }), el("small", { className: "gh-path", textContent: `${d.repo} · ${d.path}` })),
+      el("small", { textContent: `${d.blocks} block${d.blocks === 1 ? "" : "s"}` })))));
+    byId("gh-diagram-note").textContent = !diagrams.length ? "No diagram found. Builder files (*.archdiagram.json) and the builder's Excalidraw exports of your repositories appear here."
+      : !found.length ? "Nothing matches." : found.length > DIAGRAMS_SHOWN ? `${found.length - DIAGRAMS_SHOWN} more: refine the search.` : "";
+  }
+  async function openDiagram(found) {
+    try {
+      const file = await ask(found.url);
+      const inner = Object.entries(file).find(([key]) => key.endsWith("ArchitectureBuilder"));
+      const diagram = Array.isArray(file.nodes) ? file : inner && inner[1];
+      delete diagram.view;                                             // fitted to this window
+      window.__bb.addTab({ ...diagram, format: "jarvis-architecture-builder", name: found.name });
+      byId("gh-diagrams").close();
+    } catch (error) {
+      console.error("builder: cannot open the diagram", error);
+      byId("gh-diagram-note").textContent = `${found.name} could not be opened.`;
+    }
+  }
+  byId("gh-diagram-q").oninput = listDiagrams;
+  byId("gh-diagram-close").onclick = () => byId("gh-diagrams").close();
+
   function openRepositories(sources = []) {
     chosen = read().map((r) => ({ ...r })); failures = sources;
     dialog.showModal();
@@ -154,18 +196,20 @@
 
   try {
     const me = await fetch("api/me");
-    if (me.status === 401) { signedOut(); return; }
+    if (me.status === 401) { signedOut((await me.json().catch(() => ({}))).app); return; }
     const { login } = await me.json();
     KEY = `bb.repositories.${login}`;
     status.textContent = "Loading the work units…";
     let response = await post("api/catalog", { repositories: read() });
-    if (response.status === 401) { signedOut(); return; }
+    if (response.status === 401) { location.reload(); return; }
     let data = await response.json(), problem = "";
     if (!response.ok) { problem = data.error || "The repository list was refused"; data = { units: [], kinds: [], colors: {}, sources: [] }; }
     byId("bb-data").textContent = JSON.stringify(data);
     await script("static/icons.js");
     await script("static/builder.js");
     gate.hidden = true;
+    diagrams = data.diagrams || [];
+    byId("gh-open-diagrams").onclick = () => { byId("gh-diagram-q").value = ""; listDiagrams(); byId("gh-diagrams").showModal(); byId("gh-diagram-q").focus(); };
     byId("gh-repos").onclick = () => openRepositories(data.sources);
     byId("gh-logout").title = `Signed in as ${login}`;
     byId("gh-logout").onclick = async () => { await post("auth/logout", {}); location.reload(); };

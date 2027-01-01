@@ -21,6 +21,7 @@ from .github import GitHubError, exchange_code, fetch_login
 
 SESSION_SECONDS = 8 * 3600
 MAX_SESSIONS = 500
+MAX_TOKEN_CHARS = 255
 MAX_SESSIONS_PER_USER = 3  # so that one account cannot push the others out
 
 
@@ -30,6 +31,7 @@ class Session:
     token: str = field(repr=False)
     expires: float = 0.0
     logos: dict[str, tuple[str, bytes]] = field(default_factory=dict, repr=False)
+    diagrams: dict[str, tuple[str, bytes]] = field(default_factory=dict, repr=False)
 
 
 class Sessions:
@@ -62,6 +64,20 @@ class Sessions:
     def delete(self, key: str) -> None:
         with self._lock:
             self._sessions.pop(key, None)
+
+
+def token_sign_in(settings: Settings, value: object) -> tuple[str, str]:
+    """`(login, token)` of whoever owns a personal access token, or GitHubError. The token goes in
+    a header, so printable ASCII only, and nothing is kept unless GitHub accepts it."""
+    token = value.strip() if isinstance(value, str) else ""
+    if not token or len(token) > MAX_TOKEN_CHARS or not all("!" <= c <= "~" for c in token):
+        raise GitHubError("a GitHub token is a single word of letters, digits and symbols")
+    try:
+        return fetch_login(settings, token), token
+    except GitHubError as error:
+        if error.status in {401, 403}:
+            raise GitHubError("GitHub refused this token", error.status) from None
+        raise
 
 
 def start_sign_in(settings: Settings) -> tuple[str, str]:

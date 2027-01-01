@@ -723,9 +723,37 @@ body { overflow: hidden; }
 .gh-dialog .gh-list button:hover, .gh-dialog .gh-list button:focus-visible { background: var(--bg-alt); }
 .gh-dialog .gh-list button[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast); }
 .gh-list small { flex: none; opacity: .7; }
+.gh-list small.gh-path { display: block; overflow-wrap: anywhere; }
 .gh-card { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .6rem .7rem; border: 1px solid var(--border); border-radius: 8px; margin-bottom: .5rem; }
 .gh-card div { flex: 1; min-width: 12rem; overflow-wrap: anywhere; }
 .gh-card small { display: block; color: var(--text-muted); }
 .gh-error { display: block; color: #e03131; font-size: .85rem; }
 .gh-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
 .gh-spacer { flex: 1; }
+
+/* the top bar stays on one line: with many diagrams open, the tabs shrink and then scroll */
+.bb-app .bb-bar { flex-wrap: nowrap; }
+.bb-app .bb-bar-left { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; }
+.bb-app .bb-bar-right { flex: none; flex-wrap: nowrap; }
+.bb-app .bb-bar-left > .bb-ic { flex: none; }
+.bb-app .bb-tabs { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; scroll-padding-right: 2.4rem; }
+.bb-app .bb-tab { flex: 0 1 auto; min-width: 5.5rem; }
+.bb-app .bb-tab > button[data-tab] { min-width: 0; flex: 1 1 auto; }
+.bb-app .bb-tab.bb-on { flex: none; }
+.bb-app .bb-tab-add { flex: none; position: sticky; right: 0; background: var(--bg-card); }
+.bb-app .bb-saved { flex: none; }
+@media (max-width: 760px) { .bb-app .bb-bar { overflow-x: auto; } .bb-app .bb-bar-left { flex-basis: 12rem; flex-shrink: 0; } }
+
+/* the two ways to sign in */
+.gh-ways { display: flex; flex-direction: column; align-items: center; gap: 1.25rem; width: min(28rem, 100%); }
+.gh-ways[hidden] { display: none; }
+#gh-token-form { display: flex; flex-direction: column; align-items: center; gap: .5rem; width: 100%; }
+#gh-token-form .gh-muted { margin: 0; }
+
+/* block colours */
+.bb-app .bb-swatches { display: grid; grid-template-columns: repeat(7, 1fr); gap: .3rem; }
+.bb-app .bb-sw { width: 100%; height: 1.35rem; border: 1px solid rgba(128, 128, 128, .6); }
+.bb-custom { display: flex; align-items: center; justify-content: space-between; margin-top: .35rem; font-size: .75rem; }
+.bb-custom label { display: flex; align-items: center; gap: .4rem; cursor: pointer; }
+.bb-custom input[type="color"] { width: 2.2rem; height: 1.5rem; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: none; cursor: pointer; }
+.bb-app .bb-dark, .bb-app .bb-dark * { color: #fff !important; }

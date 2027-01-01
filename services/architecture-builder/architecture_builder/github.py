@@ -17,6 +17,7 @@ from typing import IO
 from urllib.parse import quote, urlencode, urlsplit
 
 from .config import Repository, Settings
+from .diagrams import MAX_DIAGRAM_BYTES, MAX_REPOSITORY_BYTES, SUFFIXES
 from .documents import Documents, parse_documents
 
 IMAGE_SUFFIXES = (".svg", ".png", ".jpg", ".jpeg", ".webp")
@@ -143,7 +144,12 @@ def fetch_archive(repository: Repository, sha: str) -> bytes:
     return _get(repository, f"tarball/{sha}", "application/vnd.github+json", MAX_ARCHIVE_BYTES)
 
 
-def _read(archive: bytes, repository: Repository, wanted: Callable[[str], int]) -> dict[str, bytes]:
+def _read(
+    archive: bytes,
+    repository: Repository,
+    wanted: Callable[[str], int],
+    counted: Callable[[str, int], None] = lambda path, size: None,
+) -> dict[str, bytes]:
     """Read into memory the members `wanted` gives a size limit: nothing is written to disk."""
     files: dict[str, bytes] = {}
     kept = unpacked = 0
@@ -159,6 +165,7 @@ def _read(archive: bytes, repository: Repository, wanted: Callable[[str], int]) 
                 if member.size > wanted(path) or not path.isprintable():
                     continue
                 kept += member.size
+                counted(path, member.size)
                 if kept > MAX_KEPT_BYTES:
                     raise GitHubError(f"{repository.repo}: too much content to load")
                 handle = tar.extractfile(member)
@@ -196,4 +203,21 @@ def extract(archive: bytes, repository: Repository) -> Download:
     logos = {p for p in logos if p.lower().endswith(IMAGE_SUFFIXES) and len(p) <= MAX_PATH_CHARS}
     if logos:
         files |= _read(archive, repository, lambda path: MAX_IMAGE_BYTES if path in logos else -1)
-    return Download(files, documents)
+    return Download(files | _diagrams(archive, repository), documents)
+
+
+def _diagrams(archive: bytes, repository: Repository) -> dict[str, bytes]:
+    """Diagram files anywhere in the repository; past their budget the rest is left out."""
+    taken = 0
+
+    def wanted(path: str) -> int:
+        nonlocal taken
+        if not path.lower().endswith(SUFFIXES) or len(path) > MAX_PATH_CHARS:
+            return -1
+        return min(MAX_DIAGRAM_BYTES, MAX_REPOSITORY_BYTES - taken)
+
+    def counted(path: str, size: int) -> None:
+        nonlocal taken
+        taken += size
+
+    return _read(archive, repository, wanted, counted)

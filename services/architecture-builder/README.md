@@ -4,7 +4,16 @@ A diagram editor whose building blocks are work units, read from GitHub reposito
 with GitHub and choose their repositories; each one sees only what their own GitHub account can read.
 Diagrams and the repository list stay in the browser. The service writes nothing to disk.
 
-## Register the application on GitHub
+## Signing in
+
+Users sign in with a **personal access token**, which needs no setup, or with **GitHub** through a
+GitHub App that you register once (below); the button appears when its client ID and secret are set.
+
+A fine-grained token with **Contents: Read-only** on the repositories to show is enough; for public
+repositories only, a token with no permission works. A classic token with the `repo` scope grants
+**write** access to all its owner's repositories: prefer fine-grained.
+
+## Register the GitHub App (optional)
 
 Create a **GitHub App** (Settings → Developer settings → GitHub Apps):
 
@@ -31,7 +40,7 @@ Without Docker (Python 3.12+, no dependency):
 
 | Variable | Meaning |
 |---|---|
-| `BUILDER_PUBLIC_URL` | The URL users open, at the root of its host; https except on localhost |
+| `BUILDER_PUBLIC_URL` | The URL users open, at the root of its host (default `http://localhost:8080`); https except on localhost |
 | `BUILDER_GITHUB_CLIENT_ID` | Of the GitHub App |
 | `BUILDER_GITHUB_CLIENT_SECRET` or `..._FILE` | The secret, or a mounted file holding it |
 | `BUILDER_GITHUB_SCOPE` | Only for an OAuth App |
@@ -44,6 +53,13 @@ read, with a search (a public repository can also be typed as `owner/name`), the
 the folders holding markdown, `work-units` ones first. Up to 10 repositories. The list is kept in that
 browser's local storage, per account; the server receives it to load the units and does not store it.
 Units are read when the page loads. A repository that fails is shown with its error; the others load.
+
+## Diagrams
+
+Builder files (`*.archdiagram.json`) and the builder's `.excalidraw` exports found anywhere in the
+chosen repositories are listed under **Diagrams**, searchable by name, block label, work unit, path
+or repository. Opening one puts a copy in a new tab; nothing is written back. Per file 1 MB; in all
+200 diagrams and 4 MB.
 
 ## Work units
 
@@ -59,9 +75,9 @@ if it has a `type`, one meaning "work unit"). `index.md`, `log.md` and `README.m
 
 ## Endpoints
 
-`/` editor · `/auth/login`, `/auth/callback`, `/auth/logout` · `/api/me` · `POST /api/catalog` ·
+`/` editor · `/auth/login`, `/auth/callback`, `POST /auth/token`, `/auth/logout` · `/api/me` · `POST /api/catalog` ·
 `/api/repos`, `/api/branches`, `/api/folders` (the picker) ·
-`/healthz`.
+`/diagrams/...` · `/healthz`.
 
 ## Security
 
