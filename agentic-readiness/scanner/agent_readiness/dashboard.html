@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Readiness Scan</title>
+<style>
+:root{
+  --bg:#0d0d0d; --panel:#181818; --panel-line:#272727; --text:#f2f1ee; --muted:#9b9993; --faint:#5d5b57;
+  --accent:#ff5a00; --glow:rgba(255,90,0,.35);
+  --tile-ok:#2b1d14; --tile-bad:#7b3410; --tile-inc:#3a3320; --tile-na:#181818; --tile-na-text:#6c6a65;
+  --pass:#4caf50; --fail:#ff5a3c; --inc:#e0b040;
+  --t-A:#f5a623; --t-B:#ff6a13; --t-C:#e8404a;
+  --tick-off:#1f1f1f;
+  --l1:#e0342b; --l2:#ff5a00; --l3:#f0a020; --l4:#4a9a3f; --l5:#4a9a3f;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+:root[data-theme="light"]{
+  --bg:#f3f1ec; --panel:#fff; --panel-line:#e2dfd7; --text:#1b1a18; --muted:#6b675f; --faint:#a39f95;
+  --tile-ok:#f1e9e1; --tile-bad:#f7c9a8; --tile-inc:#f5ecd0; --tile-na:#f6f4ef; --tile-na-text:#a39f95; --tick-off:#ebe8e1;
+  --glow:rgba(255,90,0,.2);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 16px 64px;display:grid;gap:16px}
+.panel{background:var(--panel);border:1px solid var(--panel-line);border-radius:12px;padding:20px 24px;min-width:0}
+.ptitle{font:500 14px/1 var(--mono);text-transform:uppercase;letter-spacing:.1em;margin:0}
+.note{color:var(--muted);font-size:13px}
+.head{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.hex{width:54px;height:60px;flex:none;display:grid;place-items:center;font-size:22px;font-weight:600;color:#fff;
+  clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);background:var(--lvl)}
+.head h1{margin:0;font-size:22px;font-weight:500}
+.sub{color:var(--muted);font-size:13px}
+.spacer{flex:1}
+.ico{background:none;border:0;color:var(--muted);width:36px;height:36px;border-radius:8px;cursor:pointer;display:grid;place-items:center}
+.ico:hover{background:var(--panel-line);color:var(--text)}
+.ico svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.seg{position:relative;margin-top:44px}
+.seg .lbl{position:absolute;top:-30px;transform:translateX(-50%);white-space:nowrap;font-size:15px}
+.seg .lbl b{font-weight:600}
+.ticks{display:flex;align-items:flex-end;gap:3px;height:54px}
+.tick{flex:1;height:44px;border-radius:2px;background:var(--tick-off)}
+.tick.on{background:var(--c)}
+.tick.beyond{opacity:.38}
+.tick.last{height:54px}
+.lvls{display:grid;grid-template-columns:repeat(5,1fr);margin-top:14px;text-align:center;font-size:15px;color:var(--muted)}
+.lvls span.cur{color:var(--lvl)}
+.two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:16px}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.radar svg{display:block;width:100%;height:auto}
+.rl{fill:var(--muted);font-size:13px}.rv{fill:var(--text);font-size:13px;font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--panel-line);vertical-align:top}
+th{color:var(--muted);font:500 11px var(--mono);text-transform:uppercase;letter-spacing:.08em}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.v{font:500 11px var(--mono);text-transform:uppercase;letter-spacing:.06em;padding:2px 8px;border-radius:99px;white-space:nowrap;display:inline-block}
+.v.ok{background:rgba(76,175,80,.15);color:var(--pass)}
+.v.bad{background:rgba(255,90,60,.15);color:var(--fail)}
+.v.inc{background:rgba(224,176,64,.15);color:var(--inc)}
+.v.na{background:var(--panel-line);color:var(--muted)}
+.tblwrap{overflow-x:auto}
+.callout{border-left:3px solid var(--accent);background:rgba(255,90,0,.07);padding:10px 14px;border-radius:6px;font-size:13px;color:var(--muted);margin-top:12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{font:12px var(--mono);border:1px solid var(--panel-line);border-radius:99px;padding:3px 10px;color:var(--muted)}
+.chip b{color:var(--text);font-weight:500}
+.crit-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.btn{font:inherit;font-size:13px;background:transparent;color:var(--text);border:1px solid var(--panel-line);border-radius:8px;padding:6px 12px;cursor:pointer}
+.btn:hover{border-color:var(--muted)}
+details.sec{background:var(--panel);border:1px solid var(--panel-line);border-radius:12px}
+details.sec>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:20px;padding:26px 24px}
+details.sec[open]>summary{padding-bottom:20px}
+details.sec>summary::-webkit-details-marker{display:none}
+.sec-name{font-size:17px;white-space:nowrap}
+.dash{flex:1;border-top:1px dashed var(--faint);opacity:.6;min-width:20px}
+.sec-pct{font-size:17px;font-variant-numeric:tabular-nums}
+.sec-pct.full{color:var(--pass)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px;padding:0 24px 24px}
+.tile{all:unset;box-sizing:border-box;cursor:pointer;min-height:150px;border-radius:6px;padding:16px;display:flex;flex-direction:column;background:var(--tile-ok)}
+.tile.fail{background:var(--tile-bad)}
+.tile.inconclusive{background:var(--tile-inc)}
+.tile.na,.tile.not-automated{background:var(--tile-na);color:var(--tile-na-text);outline:1px dashed var(--panel-line)}
+.tile:hover{outline:1px solid var(--muted)}
+.tile:focus-visible{outline:2px solid var(--accent)}
+.tier{font:400 12px/1 var(--mono);text-transform:uppercase;letter-spacing:.1em;display:flex;align-items:center;gap:8px}
+.tier::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--dot)}
+.tA{--dot:var(--t-A)}.tB{--dot:var(--t-B)}.tC{--dot:var(--t-C)}
+.tname{font-size:19px;line-height:1.25;margin-top:12px}
+.tfoot{margin-top:auto;display:flex;justify-content:space-between;align-items:flex-end;gap:8px;font-size:13px}
+.tfoot .sc{font-size:15px;font-variant-numeric:tabular-nums}
+@media(max-width:640px){
+  .panel{padding:16px}.head h1{font-size:18px}
+  details.sec>summary{padding:20px 16px;gap:12px}.tiles{padding:0 16px 16px;grid-template-columns:1fr 1fr;gap:10px}
+  .tile{min-height:120px;padding:12px}.tname{font-size:16px}.ticks{gap:1px}
+}
+@media(max-width:640px){
+  #gates th,#gates td{padding:7px 4px;font-size:12px}
+  #gates th{font-size:9px;letter-spacing:.03em}
+  #gates .lname{display:none}
+  #gates .v{font-size:9px;padding:2px 6px}
+  .tiles .tname{overflow-wrap:anywhere}
+}
+@media(max-width:380px){.tiles{grid-template-columns:1fr}}
+dialog{border:1px solid var(--panel-line);border-radius:12px;background:var(--panel);color:var(--text);width:min(760px,calc(100% - 32px));padding:28px 32px}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+.dx{position:absolute;right:18px;top:16px}
+dialog h3{margin:0;font-size:22px;font-weight:500}
+dialog .desc{color:var(--muted);margin:4px 0 16px}
+dialog .score{margin:16px 0;font-size:18px}
+dialog .score b{font-weight:400;margin-left:14px}
+.sc-pass{color:var(--pass)}.sc-fail{color:var(--fail)}.sc-inconclusive{color:var(--inc)}.sc-na,.sc-not-automated{color:var(--muted)}
+dialog h4{margin:16px 0 6px;font-size:15px;font-weight:500}
+dialog p{margin:0;color:var(--muted)}
+dialog code{background:var(--panel-line);padding:1px 5px;border-radius:5px;font-size:12.5px}
+.dfoot{display:flex;justify-content:flex-end;margin-top:24px}
+.rem{background:var(--accent);border:0;color:#fff;font:inherit;padding:10px 22px;border-radius:6px;cursor:pointer}
+.fix{list-style:none;margin:0;padding:0;counter-reset:f}
+.fix li{counter-increment:f;display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:12px;padding:12px 0;border-top:1px solid var(--panel-line)}
+.fix li:first-child{border-top:0}
+.fix li::before{content:counter(f);width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-size:12px;font-weight:700}
+.fix .res{font:12px var(--mono);color:var(--muted);text-align:right;white-space:nowrap}
+.fix .res b{color:var(--text);font-weight:500}
+.fix small{display:block;color:var(--muted);font-size:13px}
+@media(max-width:560px){.fix li{grid-template-columns:30px minmax(0,1fr)}.fix .res{grid-column:2;text-align:left}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="panel">
+    <div class="head">
+      <div class="hex" id="hex"></div>
+      <div><h1 id="repo"></h1><div class="sub" id="sub"></div></div>
+      <div class="spacer"></div>
+      <button class="ico" id="dl" title="Download JSON" aria-label="Download JSON"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"/></svg></button>
+      <button class="ico" id="theme" title="Toggle theme" aria-label="Toggle theme"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></svg></button>
+    </div>
+    <div class="seg" id="seg"></div>
+  </div>
+
+  <div class="two">
+    <div class="panel"><h2 class="ptitle">Pass rate by category</h2><div class="radar" id="radar"></div></div>
+    <div class="panel">
+      <h2 class="ptitle" style="margin-bottom:12px">Level gates</h2>
+      <div class="tblwrap"><table id="gates"></table></div>
+      <div class="callout" id="why"></div>
+      <div class="chips" id="chips"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2 class="ptitle" style="margin-bottom:6px">What to fix first</h2>
+    <div class="note" style="margin-bottom:8px">Failing checks of the blocking level, grouped by category. Each step is cumulative and re-runs the same level rule.</div>
+    <ol class="fix" id="fixes"></ol>
+  </div>
+
+  <div class="crit-head"><h2 class="ptitle">Checks</h2><span><button class="btn" id="openAll">Expand all</button> <button class="btn" id="closeAll">Collapse all</button></span></div>
+  <div id="sections" style="display:grid;gap:14px"></div>
+
+  <div class="panel">
+    <h2 class="ptitle" style="margin-bottom:10px">Method</h2>
+    <div class="note" id="method" style="font-size:14px"></div>
+  </div>
+</div>
+<dialog id="dlg"></dialog>
+
+<script>
+const REPORT = /*__REPORT__*/null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const md = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+const LC = ["","var(--l1)","var(--l2)","var(--l3)","var(--l4)","var(--l5)"];
+const NAMES = {1:"Functional",2:"Documented",3:"Standardized",4:"Optimized",5:"Autonomous"};
+const R = REPORT, S = R.summary;
+const STATUS_LABEL = {"pass":"Passed","fail":"Failed","inconclusive":"Inconclusive","n/a":"Not applicable","not-automated":"Not automated"};
+const SCORE = {"pass":"1/1","fail":"0/1","inconclusive":"?","n/a":"N/A","not-automated":"—"};
+const cls = s => s.replace("/","").replace(" ","-");  // n/a -> na
+
+/* same rule as the scanner, used only for the what-if ladder */
+function levelOf(checks){
+  let gates=0, blocked=false;
+  for(let l=1;l<=5;l++){
+    const app=checks.filter(c=>c.level===l&&c.status!=="n/a"); if(!app.length){ if(l===1) blocked=true; continue; }
+    const dec=app.filter(c=>c.status==="pass"||c.status==="fail").length, fail=app.filter(c=>c.status==="fail").length;
+    const ok = dec*5>=app.length*4 && fail*10<=app.length;
+    if(blocked) break; if(ok) gates=l; else blocked=true;
+  }
+  return Math.min(5,gates+1);
+}
+
+/* header */
+document.documentElement.style.setProperty("--lvl", LC[R.level]);
+$("hex").textContent = R.level; $("hex").style.setProperty("--lvl", LC[R.level]);
+$("repo").textContent = R.repository;
+$("sub").textContent = `${R.commit} · scanned ${R.scanned_at.slice(0,10)} · kinds: ${R.kinds.join(", ")} · ${S.applicable} applicable of ${S.checks} checks`;
+const pct = Math.round((S.pass_rate||0)*100);
+(function(){
+  let t=""; for(let i=0;i<100;i++){const seg=Math.min(5,Math.floor(i/20)+1), on=i<pct;
+    t+=`<div class="tick ${on?'on':''} ${on&&seg>R.level?'beyond':''} ${i===pct-1?'last':''}" style="--c:${LC[seg]}"></div>`;}
+  $("seg").innerHTML = `<div class="lbl" style="left:${Math.min(88,Math.max(12,pct))}%"><b>${pct}%</b> of applicable checks pass</div><div class="ticks">${t}</div>
+    <div class="lvls">${[1,2,3,4,5].map(l=>`<span class="${l===R.level?'cur':''}" style="--lvl:${LC[l]}">Level ${l}</span>`).join("")}</div>`;
+})();
+
+/* categories */
+const CATS = [...new Set(R.checks.map(c=>c.category))];
+const catRate = cat => { const a=R.checks.filter(c=>c.category===cat&&c.status!=="n/a"&&c.status!=="not-automated"); return a.length? a.filter(c=>c.status==="pass").length/a.length : 0; };
+(function(){
+  const n=CATS.length, cx=250, cy=225, Rr=135, pt=(i,r)=>{const a=-Math.PI/2+i*2*Math.PI/n;return [cx+Math.cos(a)*Rr*r, cy+Math.sin(a)*Rr*r];};
+  const wrap = s => s.includes(" & ")? [s.split(" & ")[0]+" &", s.split(" & ")[1]] : (s.includes(" ")&&s.length>11? [s.slice(0,s.lastIndexOf(" ")), s.slice(s.lastIndexOf(" ")+1)] : [s]);
+  let s=`<svg viewBox="-20 10 540 430" role="img" aria-label="Pass rate by category"><defs><radialGradient id="rg"><stop offset="0" stop-color="#ff5a00" stop-opacity=".55"/><stop offset="1" stop-color="#ff5a00" stop-opacity=".12"/></radialGradient><filter id="gl"><feGaussianBlur stdDeviation="9"/></filter></defs>`;
+  [.25,.5,.75,1].forEach(r=>{s+=`<polygon points="${CATS.map((_,i)=>pt(i,r).join(",")).join(" ")}" fill="none" stroke="var(--panel-line)"/>`;});
+  CATS.forEach((_,i)=>{const [x,y]=pt(i,1);s+=`<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="var(--panel-line)"/>`;});
+  const poly=CATS.map((c,i)=>pt(i,Math.max(catRate(c),.02)).join(",")).join(" ");
+  s+=`<polygon points="${poly}" fill="var(--glow)" filter="url(#gl)"/><polygon points="${poly}" fill="url(#rg)" stroke="var(--accent)" stroke-width="1.5"/>`;
+  CATS.forEach((c,i)=>{const [x,y]=pt(i,Math.max(catRate(c),.02));s+=`<rect x="${x-3}" y="${y-3}" width="6" height="6" fill="var(--accent)"/>`;
+    const [lx,ly]=pt(i,1.14), anc=lx<cx-10?"end":lx>cx+10?"start":"middle", L=wrap(c), y0=ly-(L.length-1)*7-(ly<cy-60?6:0);
+    s+=`<text text-anchor="${anc}" class="rl">`+L.map((t,k)=>`<tspan x="${lx}" y="${y0+k*14}">${esc(t)}</tspan>`).join("")+`<tspan x="${lx}" y="${y0+L.length*14}" class="rv">${Math.round(catRate(c)*100)}%</tspan></text>`;});
+  $("radar").innerHTML=s+"</svg>";
+})();
+
+/* gates table */
+const vcls = v => v==="reached"?"ok":v==="no applicable check"?"na":v==="not enough coverage"?"inc":"bad";
+$("gates").innerHTML = `<tr><th>Lvl</th><th class="n">Appl.</th><th class="n">Dec.</th><th class="n">Fail</th><th class="n">Cov.</th><th class="n">Fail %</th><th>Gate</th></tr>` +
+  R.levels.map(l=>`<tr><td>L${l.level}<span class="lname"> ${l.name}</span></td><td class="n">${l.applicable}</td><td class="n">${l.decided}</td><td class="n">${l.failed}</td>
+  <td class="n">${l.coverage==null?"–":Math.round(l.coverage*100)+"%"}</td><!-- coverage --><td class="n">${l.failure_rate==null?"–":Math.round(l.failure_rate*100)+"%"}</td>
+  <td><span class="v ${vcls(l.verdict)}" title="${l.verdict}">${({"reached":"holds","too many failures":"failures","not enough coverage":"coverage","no applicable check":"empty","lower level not reached":"blocked"})[l.verdict]||l.verdict}</span></td></tr>`).join("");
+const block = R.levels.find(l=>l.verdict!=="reached"&&l.verdict!=="no applicable check");
+$("why").innerHTML = block
+  ? `Level ${R.level}: Level ${block.level}'s criteria do not hold (${block.verdict}: ${block.failed}/${block.applicable} failed = ${Math.round(block.failure_rate*100)}%, ${block.decided}/${block.applicable} decided). Each level needs ≥ 80% of its applicable checks decided and ≤ 10% failed; inconclusive counts as undecided.`
+  : `Level ${R.level}: every level's criteria hold.`;
+const bs = S.by_status, bt = S.by_tier;
+$("chips").innerHTML = [["pass",bs.pass],["fail",bs.fail],["inconclusive",bs.inconclusive],["n/a",bs["n/a"]],["not automated",bs["not-automated"]]].map(([k,v])=>`<span class="chip">${k} <b>${v}</b></span>`).join("")
+  + `<span class="chip">tier A <b>${bt.A}</b></span><span class="chip">tier B <b>${bt.B}</b></span><span class="chip">tier C <b>${bt.C}</b></span>`;
+
+/* fix ladder: failing checks at the blocking level and above, grouped by category, in level order */
+(function(){
+  const work = R.checks.map(c=>({...c}));
+  const failing = R.checks.filter(c=>c.status==="fail").sort((a,b)=>a.level-b.level);
+  const groups = []; const seen=new Map();
+  for(const c of failing){const k=c.level+"|"+c.category; if(!seen.has(k)){seen.set(k,groups.length);groups.push({level:c.level,category:c.category,ids:[]});} groups[seen.get(k)].ids.push(c.id);}
+  $("fixes").innerHTML = groups.slice(0,10).map(g=>{
+    g.ids.forEach(id=>{work.find(c=>c.id===id).status="pass";});
+    const lv=levelOf(work), p=Math.round(work.filter(c=>c.status==="pass").length/work.filter(c=>c.status!=="n/a").length*100);
+    return `<li><div><b style="font-weight:500">L${g.level} · ${esc(g.category)}</b><small>${g.ids.map(i=>`<code>${i}</code>`).join(" ")}</small></div><div class="res">→ <b>Level ${lv}</b> · ${p}%</div></li>`;
+  }).join("") || "<li><div>No failing check.</div></li>";
+})();
+
+/* sections */
+const ORDER = {"fail":0,"inconclusive":1,"pass":2,"not-automated":3,"n/a":4};
+$("sections").innerHTML = CATS.map(cat=>{
+  const items = R.checks.filter(c=>c.category===cat).sort((a,b)=>a.level-b.level||ORDER[a.status]-ORDER[b.status]);
+  const p = Math.round(catRate(cat)*100), open = items.some(c=>c.status==="fail"&&c.level<=2);
+  return `<details class="sec" ${open?"open":""}><summary><span class="sec-name">${esc(cat)}</span><span class="dash"></span><span class="sec-pct ${p===100?'full':''}">${p}%</span></summary><div class="tiles">`+
+    items.map(c=>`<button class="tile ${cls(c.status)}" data-id="${c.id}"><div class="tier t${c.tier}">L${c.level} · tier ${c.tier}</div><div class="tname">${esc(c.name)}</div><div class="tfoot"><span>${STATUS_LABEL[c.status]}</span><span class="sc">${SCORE[c.status]}</span></div></button>`).join("")+`</div></details>`;
+}).join("");
+$("openAll").onclick=()=>document.querySelectorAll("details.sec").forEach(d=>d.open=true);
+$("closeAll").onclick=()=>document.querySelectorAll("details.sec").forEach(d=>d.open=false);
+
+/* dialog */
+$("sections").addEventListener("click", e=>{
+  const b=e.target.closest(".tile"); if(!b) return; const c=R.checks.find(x=>x.id===b.dataset.id);
+  const TIERTXT={A:"deterministic",B:"deterministic heuristic",C:"judgment (not auto-scored)"};
+  $("dlg").innerHTML = `<button class="ico dx" aria-label="Close" onclick="dlg.close()"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+   <h3>${esc(c.name)}</h3><div class="desc">${esc(c.category)} · Level ${c.level} · <code>${c.id}</code></div>
+   <div class="tier t${c.tier}">tier ${c.tier} · ${TIERTXT[c.tier]}</div>
+   <div class="score">Score:<b class="sc-${cls(c.status)}">${SCORE[c.status]} · ${STATUS_LABEL[c.status]}</b> <span class="note">confidence ${c.confidence} · via ${c.source}</span></div>
+   <h4>Statement</h4><p>${md(c.statement)}</p>
+   <h4>Evidence</h4><p>${md(c.evidence)}</p>
+   <h4>How it is verified</h4><p>${md(c.verify)}</p>
+   ${c.depends_on.length?`<h4>Prerequisites</h4><p>${c.depends_on.map(d=>`<code>${d}</code>`).join(" ")}</p>`:""}
+   ${c.status!=="pass"?`<h4>Fix</h4><p>${md(c.fix)}</p>`:""}
+   <div class="dfoot">${c.status==="fail"?`<button class="rem" id="cp">Copy fix prompt</button>`:`<button class="btn" onclick="dlg.close()">Close</button>`}</div>`;
+  $("dlg").showModal();
+  const cp=$("cp"); if(cp) cp.onclick=async()=>{ try{await navigator.clipboard.writeText(`In ${R.repository}, make the agent-readiness check \`${c.id}\` pass.\nStatement: ${c.statement}\nCurrent evidence: ${c.evidence}\nVerified by: ${c.verify}\nSuggested fix: ${c.fix}`); cp.textContent="Copied";}catch(_){cp.textContent="Copy failed";} };
+});
+$("dlg").addEventListener("click", e=>{ if(e.target===$("dlg")) $("dlg").close(); });
+
+const W = (R.warnings||[]).map(w=>`<div class="callout">${md(w)}</div>`).join("");
+$("method").innerHTML = W + `${esc(R.rule.text)} Checks are deterministic: tier A reads files, config and the GitHub API; tier B applies pattern heuristics over files; tier C needs judgment and is reported as <i>not automated</i> unless a reviewed result is supplied in <code>.agent-readiness.json</code>. A check whose prerequisite fails is not run. GitHub API: ${R.github_api?"used (read-only)":"not used — API-backed checks are inconclusive"}.`;
+
+$("dl").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(R,null,2)],{type:"application/json"}));a.download="agent-readiness.json";a.click();};
+$("theme").onclick=()=>{const r=document.documentElement;r.setAttribute("data-theme",r.getAttribute("data-theme")==="light"?"dark":"light");};
+</script>
+</body>
+</html>

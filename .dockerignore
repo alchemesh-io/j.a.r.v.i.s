@@ -1,0 +1,12 @@
+.git
+.venv
+.mypy_cache
+.ruff_cache
+__pycache__
+*.pyc
+governance
+docs
+intents
+tests
+plugins
+ui/node_modules

@@ -1,0 +1,15 @@
+# Default repository ownership
+* @erdrix
+
+# Governance referential (rules, decisions, references, work units, glossary, skills)
+/governance/design-architecture/ @erdrix
+
+# Protected verification, acceptance tests, hooks, permissions, CI, and review criteria
+/.github/ @erdrix
+/.claude/ @erdrix
+/.claude-plugin/ @erdrix
+/.agents/ @erdrix
+/scripts/check.sh @erdrix
+/scripts/cloud-setup.sh @erdrix
+/tests/acceptance/ @erdrix
+/REVIEW.md @erdrix

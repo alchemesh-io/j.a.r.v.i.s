@@ -1,0 +1,13 @@
+{
+  "name": "dev-best-practices",
+  "version": "0.1.0",
+  "description": "Development best-practice skills that agents must apply when writing or reviewing code. Starts with Python development.",
+  "author": {
+    "name": "alchemesh-io",
+    "url": "https://github.com/alchemesh-io/alchemesh-robotic"
+  },
+  "repository": "https://github.com/alchemesh-io/alchemesh-robotic",
+  "skills": [
+    "skills/python-development"
+  ]
+}

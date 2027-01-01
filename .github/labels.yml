@@ -1,0 +1,10 @@
+# Labels of this repository. They live in GitHub settings, not in git, so this file records them:
+# recreate with `gh label create <name> --color <color> --description <description>`.
+- {name: "area/governance", color: "0052CC", description: "Governance referential, rules, decisions, work units"}
+- {name: "area/bridge", color: "1D76DB", description: "Robot bridge adapters (bridges/)"}
+- {name: "area/library", color: "0E8A16", description: "Reusable libraries (libs/)"}
+- {name: "area/service", color: "5319E7", description: "Control plane, 3D backend and MCP services"}
+- {name: "area/tooling", color: "FBCA04", description: "CI, scripts, hooks, Claude Code setup"}
+- {name: "risk/low", color: "C2E0C6", description: "Low risk per REVIEW.md (fast path once CI and review are green)"}
+- {name: "risk/standard", color: "FEF2C0", description: "Standard risk per REVIEW.md (1 human reviewer)"}
+- {name: "risk/high", color: "D93F0B", description: "High risk per REVIEW.md (human approval required)"}

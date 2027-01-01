@@ -1,0 +1,63 @@
+[project]
+name = "jarvis"
+version = "0.1.0"
+description = "J.A.R.V.I.S: all-in-one AI SDLC framework platform — governance referential, skills, and CI checks."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []  # stdlib only at runtime; tooling lives in the dev group
+
+[dependency-groups]
+dev = [
+    "bandit>=1.8",
+    "certifi>=2024",
+    "coverage>=7.6",
+    "detect-secrets>=1.5",
+    "mypy>=1.13",
+    "pip-audit>=2.7",
+    "ruff>=0.8",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = [".github/actions", "governance/design-architecture/plugins", "agentic-readiness/scanner"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "C4", "SIM", "RUF"]
+ignore = [
+    "S603", "S607",  # subprocess with fixed argv lists is how the checks run git and python
+    "E501",          # line length is enforced by the formatter
+    "RUF001", "RUF002", "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S108"]
+"governance/design-architecture/architecture/work-units/tests/**" = ["S101"]
+".github/scripts/**" = ["E402"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = [
+    ".github/scripts",
+    "tests",
+    "scripts/tasks.py",
+    "governance/design-architecture/architecture/work-units",
+]
+mypy_path = [
+    "governance/design-architecture/architecture/work-units",
+    ".github/scripts",
+]
+explicit_package_bases = true
+
+[tool.coverage.run]
+branch = true
+source = [
+    ".github/scripts",
+    "governance/design-architecture/architecture/work-units/workunits",
+]
+
+[tool.coverage.report]
+fail_under = 70
+show_missing = true
+skip_covered = true

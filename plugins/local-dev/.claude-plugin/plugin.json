@@ -1,0 +1,13 @@
+{
+  "name": "local-dev",
+  "version": "0.1.0",
+  "description": "Local development environment setup, toolchain doctor, and CLI helpers for running the alchemesh-robotic control plane, Go data-plane, PyCrawler bridge, and UI.",
+  "author": {
+    "name": "alchemesh-io",
+    "url": "https://github.com/alchemesh-io/alchemesh-robotic"
+  },
+  "repository": "https://github.com/alchemesh-io/alchemesh-robotic",
+  "skills": [
+    "skills/local-dev-env"
+  ]
+}

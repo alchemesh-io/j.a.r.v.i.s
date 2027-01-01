@@ -1,0 +1,54 @@
+[project]
+name = "agent-readiness"
+version = "0.1.0"
+description = "Deterministic agent-readiness scanner: rates a repository for autonomous coding agents."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []  # stdlib only, by design (docs/adr/ADR-001)
+
+[dependency-groups]
+dev = [
+    "bandit>=1.8",
+    "coverage>=7.6",
+    "detect-secrets>=1.5",
+    "mypy>=1.13",
+    "pip-audit>=2.7",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["agent_readiness"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "C4", "SIM", "RUF"]
+ignore = [
+    "S603", "S607",  # subprocess calls are the point of this tool: fixed argv lists, never a shell
+    "E501",          # line length is enforced by the formatter
+    "RUF001", "RUF002", "RUF003",  # typographic characters in prose are intentional
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S108"]
+"agent_readiness/checks.py" = ["E702", "E731"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+files = ["agent_readiness", "tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["agent_readiness"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_covered = true

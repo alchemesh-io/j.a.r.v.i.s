@@ -1,0 +1,15 @@
+{
+  "name": "architecture-design",
+  "version": "0.1.0",
+  "description": "OKF v0.3 architecture & design referential skills: passive schemas/templates, governed authoring workflow, and read-only knowledge exploration.",
+  "author": {
+    "name": "alchemesh-io",
+    "url": "https://github.com/alchemesh-io/alchemesh-robotic"
+  },
+  "repository": "https://github.com/alchemesh-io/alchemesh-robotic",
+  "skills": [
+    "skills/architecture-design-reference",
+    "skills/architecture-design-authoring",
+    "skills/architecture-design-knowledge-explorer"
+  ]
+}

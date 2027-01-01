@@ -1,0 +1,86 @@
+name: CI
+
+# Single entry point of the pull-request checks. `Required checks` is the only job to require in branch
+# protection: it uses the vendored all-greens action and passes only when every job in `needs` passed.
+# To add a check: add a job here and list it in `needs` of `required-checks`.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Governance checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Run full repository check suite (scripts/check.sh)
+        run: bash scripts/check.sh
+
+  quality:
+    name: Lint, types, coverage, security
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      - name: Install the pinned toolchain
+        run: make bootstrap
+      - name: Lint, format check and strict types
+        run: make lint
+      - name: Tests with branch coverage
+        run: make cov
+      - name: Security (bandit, secret scan, dependency audit)
+        run: make security
+
+  windows:
+    name: Windows checks (make.ps1)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      - name: Provide the python3 command that scripts/check.sh calls
+        run: uv python install 3.12 --default
+      - name: Install the pinned toolchain and run every check
+        shell: pwsh
+        run: ./make.ps1 bootstrap check
+
+  required-checks:
+    name: Required checks
+    # Always run: a skipped job would count as a pass for branch protection.
+    if: always()
+    needs:
+      - ci
+      - quality
+      - windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/actions/all-greens
+      - name: All jobs green
+        uses: ./.github/actions/all-greens
+        with:
+          jobs: ${{ toJSON(needs) }}

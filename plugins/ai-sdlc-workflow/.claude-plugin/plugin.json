@@ -1,0 +1,16 @@
+{
+  "name": "ai-sdlc-workflow",
+  "version": "0.1.0",
+  "description": "AI SDLC workflow skills (plan/intent.md, design/spec.md, review-artifact HTML renderer and GitHub PR artifact publisher, and template linter).",
+  "author": {
+    "name": "alchemesh-io",
+    "url": "https://github.com/alchemesh-io/alchemesh-robotic"
+  },
+  "repository": "https://github.com/alchemesh-io/alchemesh-robotic",
+  "skills": [
+    "skills/plan",
+    "skills/design",
+    "skills/build",
+    "skills/review-artifact"
+  ]
+}

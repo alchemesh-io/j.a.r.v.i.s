@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "path": "governance/design-architecture/plugins/architecture-design/skills"
+    },
+    {
+      "path": ".claude/skills"
+    },
+    {
+      "path": "plugins/ai-sdlc-workflow/skills"
+    },
+    {
+      "path": "plugins/dev-best-practices/skills"
+    },
+    {
+      "path": "plugins/local-dev/skills"
+    }
+  ]
+}

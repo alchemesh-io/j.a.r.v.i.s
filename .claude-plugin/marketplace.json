@@ -1,0 +1,34 @@
+{
+  "name": "j.a.r.v.i.s",
+  "owner": {
+    "name": "alchemesh-io",
+    "url": "https://github.com/alchemesh-io"
+  },
+  "description": "Claude Code and agent plugins shipped with alchemesh-io/j.a.r.v.i.s — all-in-one AI SDLC framework platform.",
+  "plugins": [
+    {
+      "name": "architecture-design",
+      "source": "./governance/design-architecture/plugins/architecture-design",
+      "description": "OKF v0.3 architecture & design referential skills: passive schemas/templates, governed authoring workflow, and read-only knowledge exploration.",
+      "version": "0.1.0"
+    },
+    {
+      "name": "dev-best-practices",
+      "source": "./plugins/dev-best-practices",
+      "description": "Development best-practice skills for agents, starting with Python development (Pydantic models, methods-vs-functions split).",
+      "version": "0.1.0"
+    },
+    {
+      "name": "ai-sdlc-workflow",
+      "source": "./plugins/ai-sdlc-workflow",
+      "description": "AI SDLC workflow skills for plan (intent.md), design (spec.md), build (plan.md), template linting, and deterministic HTML review artifacts published to pull requests.",
+      "version": "0.1.0"
+    },
+    {
+      "name": "local-dev",
+      "source": "./plugins/local-dev",
+      "description": "Local development environment setup, toolchain doctor, and CLI helpers for running j.a.r.v.i.s checks and services.",
+      "version": "0.1.0"
+    }
+  ]
+}

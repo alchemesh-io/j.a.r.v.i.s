@@ -1,0 +1,8 @@
+{
+  "nodes": [
+    {"id": "N1", "title": "Write the parser", "state": "passed", "files": ["scripts/parse.py"]},
+    {"id": "N2", "title": "Write the renderer", "state": "running", "files": ["scripts/render.py"], "after": ["N1"]},
+    {"id": "N3", "title": "Write the tests", "files": ["scripts/test_render.py"], "after": ["N1"]},
+    {"id": "N4", "title": "Document it", "files": ["README.md"], "after": ["N2", "N3"]}
+  ]
+}

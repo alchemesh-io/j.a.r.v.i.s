@@ -1,0 +1,9 @@
+{
+  "checks": {
+    "ctx-judgment-quality": {
+      "status": "pass",
+      "reason": "Reviewed by Alexandre Guitton on 2026-12-20: AGENTS.md lists every command and rule an agent needs.",
+      "confidence": "medium"
+    }
+  }
+}
