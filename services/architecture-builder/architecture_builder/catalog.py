@@ -20,7 +20,6 @@ from .github import logo_path
 
 MAX_LOGO_BYTES = 4 * 1024 * 1024  # held by every session that shows them, URLs included
 MAX_LOGOS = 500
-RESERVED_FILES = {"index.md", "log.md", "readme.md"}
 CONTENT_TYPES = {
     ".svg": "image/svg+xml",
     ".png": "image/png",
@@ -75,7 +74,7 @@ def _units(snapshot: Snapshot, warnings: list[str]) -> Iterator[tuple[str, dict[
     prefix = f"{snapshot.repository.path}/" if snapshot.repository.path else ""
     warnings.extend(f"{snapshot.repository.name}: {p}" for p in snapshot.documents.problems)
     for path, front in snapshot.documents.fronts.items():
-        if not path.startswith(prefix) or posixpath.basename(path).lower() in RESERVED_FILES:
+        if not path.startswith(prefix):
             continue
         kind_of_document = _text((front or {}).get("type")).replace(" ", "").lower()
         if front and ":" in _text(front.get("kind")):

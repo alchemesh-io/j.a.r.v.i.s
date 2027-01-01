@@ -41,12 +41,14 @@ class Loader:
             if key in self._cache:
                 self._cache.move_to_end(key)
                 return self._cache[key]
-        with self._downloads:
-            archive = fetch_archive(repository, sha)
-        download = extract(archive, repository)  # parsing holds no shared slot
+        with self._downloads:  # held until the archive is released; parsing is budgeted
+            download = extract(fetch_archive(repository, sha), repository)
         with self._lock:
             self._cache[key] = download
-            sizes = {k: sum(map(len, v.files.values())) for k, v in self._cache.items()}
+            sizes = {
+                k: v.documents.size + sum(map(len, v.files.values()))
+                for k, v in self._cache.items()
+            }
             total = sum(sizes.values())
             while total > MAX_CACHE_BYTES and len(self._cache) > 1:
                 total -= sizes[self._cache.popitem(last=False)[0]]

@@ -241,6 +241,11 @@ class LimitTests(unittest.TestCase):
         self.assertLess(len(documents.fronts), 70)
         self.assertIn("too much front matter", documents.problems[0])
 
+    def test_reserved_files_are_not_parsed_and_parsed_memory_is_counted(self) -> None:
+        documents = parse_documents({"a/README.md": b"---\nx: [\n---\n", "a/u.md": unit("K", "u")})
+        self.assertEqual((list(documents.fronts), documents.problems), (["a/u.md"], []))
+        self.assertGreater(documents.size, 1000)
+
     def test_empty_logos_are_bounded_too(self) -> None:
         files = {f"units/{i}.md": unit("K", f"u{i}", f"logo: {i}.png\n") for i in range(600)}
         files |= {f"units/{i}.png": b"" for i in range(600)}

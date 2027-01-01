@@ -14,12 +14,15 @@ from workunits.frontmatter import FrontmatterError, parse_frontmatter, split_fro
 MAX_FRONT_MATTER_CHARS = 32 * 1024
 MAX_BRACKETS_PER_LINE = 64
 MAX_TOTAL_FRONT_MATTER_CHARS = 2 * 1024 * 1024
+RESERVED_FILES = {"index.md", "log.md", "readme.md"}
+PARSED_BYTES_PER_CHAR = 25  # memory the parsed objects take, measured on the worst case
 
 
 @dataclass(frozen=True)
 class Documents:
     fronts: dict[str, dict[str, Any]]  # by path; only the files that have a front matter
     problems: list[str]  # one line per file left out
+    size: int = 0  # estimated bytes held by `fronts`
 
 
 def parse_documents(files: dict[str, bytes]) -> Documents:
@@ -27,7 +30,8 @@ def parse_documents(files: dict[str, bytes]) -> Documents:
     problems: list[str] = []
     budget = MAX_TOTAL_FRONT_MATTER_CHARS
     for path, content in sorted(files.items()):
-        if not path.lower().endswith(".md"):
+        name = path.rsplit("/", 1)[-1].lower()
+        if not name.endswith(".md") or name in RESERVED_FILES:
             continue
         try:
             text = content.decode("utf-8-sig").replace("\r\n", "\n")
@@ -51,4 +55,5 @@ def parse_documents(files: dict[str, bytes]) -> Documents:
             continue
         if front:
             fronts[path] = front
-    return Documents(fronts, problems)
+    used = MAX_TOTAL_FRONT_MATTER_CHARS - max(budget, 0)
+    return Documents(fronts, problems, used * PARSED_BYTES_PER_CHAR)
