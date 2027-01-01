@@ -15,6 +15,7 @@ from typing import Any
 from urllib.parse import quote
 
 from .config import Repository
+from .crd import Resolver
 from .documents import Documents
 from .github import logo_path
 
@@ -27,6 +28,17 @@ CONTENT_TYPES = {
     ".jpeg": "image/jpeg",
     ".webp": "image/webp",
 }
+# The colours of the original builder (site/build.py WU_COLORS), by kind; other kinds get one of
+# PALETTE, always the same for a kind.
+CURATED_COLORS = {
+    "team": ("#ebbffa", "#9c36b5"), "stream": ("#ebbffa", "#9c36b5"), "productsolution": ("#cdbfff", "#5f3dc4"),
+    "platform": ("#e8dcd5", "#795548"), "cloudprovider": ("#93f2d6", "#0b8a63"), "appcluster": ("#ffc9c9", "#e03131"),
+    "service": ("#ffd8a8", "#e8590c"), "interface": ("#b2f2bb", "#2f9e44"), "consumer": ("#ffec99", "#f08c00"),
+    "cell": ("#a5d8ff", "#1971c2"), "sharedservice": ("#99e9f2", "#0c8599"), "region": ("#fcc2d7", "#c2255c"),
+    "technology": ("#e9ecef", "#343a40"), "feature": ("#d8f5a2", "#5c940d"), "architecturequantum": ("#d0ebff", "#1864ab"),
+}  # fmt: skip
+# The order of the kinds in the palette: the model's (workunits.describe()), then the other kinds.
+KIND_ORDER = list(CURATED_COLORS)
 PALETTE = (
     ("#ffd8a8", "#e8590c"), ("#b2f2bb", "#2f9e44"), ("#a5d8ff", "#1971c2"), ("#cdbfff", "#5f3dc4"),
     ("#ffec99", "#f08c00"), ("#99e9f2", "#0c8599"), ("#fcc2d7", "#c2255c"), ("#d8f5a2", "#5c940d"),
@@ -110,8 +122,16 @@ def _refs(front: dict[str, Any], by_id: dict[str, tuple[str, str]]) -> list[dict
 
 
 def _colors(kind: str) -> dict[str, str]:
-    fill, stroke = PALETTE[zlib.crc32(kind.lower().encode()) % len(PALETTE)]
+    fill, stroke = (
+        CURATED_COLORS.get(kind.lower())
+        or PALETTE[zlib.crc32(kind.lower().encode()) % len(PALETTE)]
+    )
     return {"fill": fill, "stroke": stroke}
+
+
+def _kind_rank(kind: str) -> tuple[int, str]:
+    lower = kind.lower()
+    return (KIND_ORDER.index(lower) if lower in KIND_ORDER else len(KIND_ORDER), lower)
 
 
 def _logo(snapshot: Snapshot, unit_path: str, value: str, logos: _Logos) -> str:
@@ -132,7 +152,7 @@ def _logo(snapshot: Snapshot, unit_path: str, value: str, logos: _Logos) -> str:
     return url
 
 
-def build_catalog(snapshots: list[Snapshot]) -> Catalog:
+def build_catalog(snapshots: list[Snapshot], crd: Resolver | None = None) -> Catalog:
     """Merge the repositories, in declaration order: the first one to define a unit wins."""
     warnings: list[str] = []
     logos = _Logos()
@@ -160,7 +180,25 @@ def build_catalog(snapshots: list[Snapshot]) -> Catalog:
                 "refs": _refs(front, by_id),
                 "source": repository.name,
             }
-    ordered = sorted(items.values(), key=lambda u: (u["kind"].lower(), u["title"].lower()))
-    kinds = list(dict.fromkeys(u["kind"] for u in ordered))
+            definition = _text(front.get("customResourceDefinitionRef"))
+            if kind == "Interface" and definition and crd is not None:
+                api, fields = crd.block(definition)
+                if api:
+                    items[(kind, name)]["api"] = api
+                    if api.get("kind"):
+                        items[(kind, name)]["title"] = api[
+                            "kind"
+                        ]  # the group and version have their own rows
+                if fields:
+                    items[(kind, name)]["fields"] = fields
+    ordered = sorted(items.values(), key=lambda u: (_kind_rank(u["kind"]), u["title"].lower()))
+    kinds = sorted(dict.fromkeys(u["kind"] for u in ordered), key=_kind_rank)
+    # A cloud provider without a logo of its own shows the one of the technology it mirrors.
+    for unit in ordered:
+        if unit["kind"].lower() == "cloudprovider" and not unit["logo"]:
+            ref = next((r for r in unit["refs"] if r["field"] == "technologyRef"), None)
+            technology = items.get((ref["kind"], ref["name"])) if ref else None
+            if technology:
+                unit["logo"] = technology["logo"]
     data = {"units": ordered, "kinds": kinds, "colors": {kind: _colors(kind) for kind in kinds}}
     return Catalog(data=data, logos=logos.urls, warnings=warnings)

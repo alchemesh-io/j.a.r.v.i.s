@@ -1,6 +1,8 @@
 # Build from the repository root:
 #   docker build -f services/architecture-builder/Dockerfile -t architecture-builder .
 FROM python:3.12-slim
+# Interface blocks show the schema of the CRDs they reference (PyYAML parses them).
+RUN pip install --no-cache-dir pyyaml==6.0.5
 
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin builder
 WORKDIR /app
