@@ -41,7 +41,7 @@ Without Docker (Python 3.12+, no dependency):
 
 Each user declares up to 10 in the **Repositories** dialog: a name (lowercase kebab-case), `owner/name`,
 the work-units folder, and optionally a branch, tag or commit. The list is kept in that browser's
-local storage; the server receives it to load the units and does not store it. Units are read when the
+local storage, per account; the server receives it to load the units and does not store it. Units are read when the
 page loads. A repository that fails is shown with its error; the others load.
 
 ## Work units
@@ -69,4 +69,6 @@ if it has a `type`, one meaning "work unit"). `index.md`, `log.md` and `README.m
   browser holds a random session cookie (`HttpOnly`, `SameSite=Lax`, `Secure` on https).
 - A session lasts up to 8 hours, and ends when GitHub refuses the token. A restart signs everyone out.
 - **Run a single replica**, or use sticky sessions: sessions are not shared.
+- One account has at most 3 sessions and one download at a time; front matter size and nesting are
+  bounded, and a catalog keeps at most 4 MB of logos.
 - There is no rate limit. Put one in front of a service exposed to the internet.

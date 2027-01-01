@@ -20,7 +20,8 @@ from .config import Settings
 from .github import GitHubError, exchange_code, fetch_login
 
 SESSION_SECONDS = 8 * 3600
-MAX_SESSIONS = 200
+MAX_SESSIONS = 500
+MAX_SESSIONS_PER_USER = 3  # so that one account cannot push the others out
 
 
 @dataclass
@@ -38,8 +39,14 @@ class Sessions:
 
     def create(self, login: str, token: str) -> str:
         key = secrets.token_urlsafe(32)
+        now = time.monotonic()
         with self._lock:
-            self._sessions[key] = Session(login, token, time.monotonic() + SESSION_SECONDS)
+            for old in [k for k, s in self._sessions.items() if s.expires < now]:
+                del self._sessions[old]
+            own = [k for k, s in self._sessions.items() if s.login == login]
+            for old in own[: max(0, len(own) - MAX_SESSIONS_PER_USER + 1)]:
+                del self._sessions[old]
+            self._sessions[key] = Session(login, token, now + SESSION_SECONDS)
             while len(self._sessions) > MAX_SESSIONS:
                 self._sessions.popitem(last=False)
         return key

@@ -24,18 +24,20 @@ class Unauthorized(Exception):
 
 
 class Loader:
-    def __init__(self, parallel: int = 2) -> None:
+    def __init__(self, parallel: int = 4) -> None:
         self._cache: OrderedDict[_Key, dict[str, bytes]] = OrderedDict()
         self._lock = threading.Lock()
         self._downloads = threading.Semaphore(parallel)  # each one holds an archive in memory
+        self._users: dict[str, threading.Lock] = {}  # one download at a time per user
 
-    def _files(self, repository: Repository, sha: str) -> dict[str, bytes]:
+    def _files(self, repository: Repository, sha: str, login: str) -> dict[str, bytes]:
         key = (repository.repo.lower(), repository.path, sha)
         with self._lock:
             if key in self._cache:
                 self._cache.move_to_end(key)
                 return self._cache[key]
-        with self._downloads:
+            user = self._users.setdefault(login, threading.Lock())
+        with user, self._downloads:
             files = fetch_files(repository, sha)
         with self._lock:
             self._cache[key] = files
@@ -45,7 +47,9 @@ class Loader:
                 total -= sizes[self._cache.popitem(last=False)[0]]
         return files
 
-    def load(self, repositories: tuple[Repository, ...]) -> tuple[Catalog, list[dict[str, str]]]:
+    def load(
+        self, repositories: tuple[Repository, ...], login: str
+    ) -> tuple[Catalog, list[dict[str, str]]]:
         """A repository that fails is reported and left out; the others load."""
         snapshots: list[Snapshot] = []
         sources: list[dict[str, str]] = []
@@ -53,7 +57,7 @@ class Loader:
             source = {"name": repository.name, "repo": repository.repo, "sha": "", "error": ""}
             try:
                 sha = resolve_sha(repository)
-                snapshot = Snapshot(repository, sha, self._files(repository, sha))
+                snapshot = Snapshot(repository, sha, self._files(repository, sha, login))
                 build_catalog([snapshot])  # content that cannot be parsed stays out
                 snapshots.append(snapshot)
                 source["sha"] = sha

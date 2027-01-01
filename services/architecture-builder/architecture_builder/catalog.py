@@ -14,11 +14,12 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
 
-from workunits.frontmatter import FrontmatterError, parse_frontmatter
+from workunits.frontmatter import FrontmatterError
 
 from .config import Repository
-from .github import logo_path
+from .github import logo_path, read_front_matter
 
+MAX_LOGO_BYTES = 4 * 1024 * 1024  # held by every session that shows them
 RESERVED_FILES = {"index.md", "log.md", "readme.md"}
 CONTENT_TYPES = {
     ".svg": "image/svg+xml",
@@ -64,7 +65,7 @@ def _units(snapshot: Snapshot, warnings: list[str]) -> Iterator[tuple[str, dict[
         if posixpath.basename(path).lower() in RESERVED_FILES:
             continue
         try:
-            front, _ = parse_frontmatter(content.decode("utf-8-sig").replace("\r\n", "\n"))
+            front = read_front_matter(content)
         except (ValueError, RecursionError, FrontmatterError) as error:
             warnings.append(f"{snapshot.repository.name}: {path}: {error}")
             continue
@@ -118,6 +119,8 @@ def _logo(
     if content is None or content_type is None:
         return ""
     url = f"logos/{snapshot.repository.name}/{quote(path)}"
+    if url not in logos and sum(len(c) for _, c in logos.values()) + len(content) > MAX_LOGO_BYTES:
+        return ""
     logos[url] = (content_type, content)
     return url
 

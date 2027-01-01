@@ -1,12 +1,16 @@
 /* Sign-in, the repositories of this browser, then the editor.
  * builder.js reads its data from #bb-data as soon as it runs, so it is added once the data is there. */
 (async () => {
-  const KEY = "bb.repositories";
+  let KEY = "";                                                  // per account, known once signed in
   const byId = (id) => document.getElementById(id);
+  // Registered before builder.js, so that its shortcuts never act behind the open dialog. Default actions still happen.
+  ["keydown", "keyup", "paste", "copy", "cut"].forEach((type) => window.addEventListener(type, (event) => {
+    if (byId("gh-dialog").open) event.stopImmediatePropagation();
+  }, true));
   const gate = byId("gh-gate"), status = byId("gh-status"), dialog = byId("gh-dialog"), rows = byId("gh-rows");
   const read = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
   const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const signedOut = () => { status.textContent = "Sign in to load the work units of your repositories."; byId("gh-signin").hidden = false; };
+  const signedOut = () => { status.textContent = location.search.includes("signin=failed") ? "Signing in did not complete. Try again." : "Sign in to load the work units of your repositories."; byId("gh-signin").hidden = false; };
   const script = (src) => new Promise((resolve, reject) => {
     const el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = () => reject(new Error(src)); document.body.appendChild(el);
   });
@@ -44,6 +48,7 @@
     const me = await fetch("api/me");
     if (me.status === 401) { signedOut(); return; }
     const { login } = await me.json();
+    KEY = `bb.repositories.${login}`;
     status.textContent = "Loading the work units…";
     let response = await post("api/catalog", { repositories: read() });
     if (response.status === 401) { signedOut(); return; }

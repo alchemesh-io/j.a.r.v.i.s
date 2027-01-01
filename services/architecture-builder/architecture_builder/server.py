@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 from http import HTTPStatus
-from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -52,11 +51,13 @@ class Handler(BaseHTTPRequestHandler):
         return f"__Host-{name}" if self.server.settings.secure else name
 
     def _cookie(self, name: str) -> str:
-        try:
-            morsel = SimpleCookie(self.headers.get("Cookie", "")).get(self._cookie_name(name))
-        except CookieError:
-            return ""
-        return morsel.value if morsel else ""
+        # Read by hand: `SimpleCookie` drops everything after another application's odd cookie.
+        wanted = self._cookie_name(name)
+        for pair in self.headers.get("Cookie", "").split(";"):
+            key, _, value = pair.strip().partition("=")
+            if key == wanted and value.isascii():
+                return value
+        return ""
 
     def _set_cookie(self, name: str, value: str, max_age: int) -> tuple[str, str]:
         secure = "; Secure" if self.server.settings.secure else ""
@@ -107,8 +108,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         # A browser always says where a POST comes from: refuse any other site.
-        public = urlsplit(self.server.settings.public_url)
-        if self.headers.get("Origin") != f"{public.scheme}://{public.netloc}":
+        if self.headers.get("Origin") != self.server.settings.origin:
             self._json({"error": "cross-origin request"}, HTTPStatus.FORBIDDEN)
             return
         path = urlsplit(self.path).path
@@ -131,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
             )
         except GitHubError as error:
             LOG.warning("sign-in failed: %s", error)
-            self._json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
+            self._redirect(f"{settings.public_url}/?signin=failed", [])
             return
         self.server.sessions.delete(self._cookie("session"))
         LOG.info("%s signed in", login)
@@ -164,7 +164,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "expected {repositories: [...]}"}, HTTPStatus.BAD_REQUEST)
             return
         try:
-            catalog, sources = self.server.loader.load(repositories)
+            catalog, sources = self.server.loader.load(repositories, session.login)
         except Unauthorized:
             self.server.sessions.delete(self._cookie("session"))
             self._signed_out()

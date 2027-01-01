@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 import helpers  # noqa: F401
+from architecture_builder.auth import Sessions
 from architecture_builder.catalog import Snapshot, build_catalog
 from architecture_builder.config import (
     ConfigError,
@@ -21,7 +22,12 @@ from architecture_builder.config import (
     load_settings,
     parse_repositories,
 )
-from architecture_builder.github import GitHubError, _SameOriginAuth, extract
+from architecture_builder.github import (
+    GitHubError,
+    _SameOriginAuth,
+    extract,
+    read_front_matter,
+)
 from architecture_builder.loader import Loader, Unauthorized
 from architecture_builder.server import BuilderServer
 from fake_github import CLIENT_ID, CLIENT_SECRET, Browser, FakeGitHub, tarball, unit
@@ -210,6 +216,32 @@ class CatalogTests(unittest.TestCase):
         self.assertNotIn("a:b", catalog.data["kinds"])
 
 
+class LimitTests(unittest.TestCase):
+    def test_one_account_cannot_push_others_out(self) -> None:
+        sessions = Sessions()
+        alice = sessions.create("alice", "t")
+        bobs = [sessions.create("bob", "t") for _ in range(600)]
+        self.assertIsNotNone(sessions.get(alice))
+        self.assertEqual(sum(sessions.get(key) is not None for key in bobs), 3)
+
+    def test_costly_front_matter_is_not_parsed(self) -> None:
+        for content in (
+            b"---\nkind: a\nx: " + b"[" * 400 + b"\n---\n",
+            b"---\nkind: a\nx: " + b"y" * 40_000 + b"\n---\n",
+        ):
+            with self.assertRaises(ValueError):
+                read_front_matter(content)
+
+    def test_logos_of_a_catalog_are_bounded(self) -> None:
+        files = {f"units/{i}.md": unit("K", f"u{i}", f"logo: {i}.png\n") for i in range(10)}
+        files |= {f"units/{i}.png": bytes(500 * 1024) for i in range(10)}
+        self.assertEqual(len(build_catalog([snapshot(files)]).logos), 8)
+
+    def test_the_origin_is_the_one_a_browser_sends(self) -> None:
+        env = {**ENV, "BUILDER_PUBLIC_URL": "https://B.Example.com:443/"}
+        self.assertEqual(load_settings(env).origin, "https://b.example.com")
+
+
 class LoaderTests(unittest.TestCase):
     def setUp(self) -> None:
         self.github = FakeGitHub(
@@ -232,20 +264,20 @@ class LoaderTests(unittest.TestCase):
         return sum("tarball" in path for path, _ in self.github.requests)
 
     def test_shares_a_download_without_sharing_access(self) -> None:
-        alice, _ = self.loader.load((self.repository("ta"),))
-        again, _ = self.loader.load((self.repository("ta"),))
-        bob, sources = self.loader.load((self.repository("tb"),))
+        alice, _ = self.loader.load((self.repository("ta"),), "u")
+        again, _ = self.loader.load((self.repository("ta"),), "u")
+        bob, sources = self.loader.load((self.repository("tb"),), "u")
         self.assertEqual((len(alice.data["units"]), len(again.data["units"])), (1, 1))
         self.assertEqual((bob.data["units"], bob.logos), ([], {}))
         self.assertIn("404", sources[0]["error"])
         self.assertEqual(self.downloads(), 1)
         self.github.repos["o/r"]["sha"] = "b" * 40
-        self.loader.load((self.repository("ta"),))
+        self.loader.load((self.repository("ta"),), "u")
         self.assertEqual(self.downloads(), 2)
 
     def test_a_revoked_token_is_unauthorized(self) -> None:
         with self.assertRaises(Unauthorized):
-            self.loader.load((self.repository("revoked"),))
+            self.loader.load((self.repository("revoked"),), "u")
 
     def test_one_repository_cannot_block_the_others(self) -> None:
         self.github.repos["o/bad"] = {"readers": {"alice"}, "sha": "d" * 40, "files": {}}
@@ -261,7 +293,7 @@ class LoaderTests(unittest.TestCase):
             self.assertLogs("architecture_builder", "ERROR") as logs,
         ):
             catalog, sources = self.loader.load(
-                (self.repository("ta", "bad", "o/bad"), self.repository("ta"))
+                (self.repository("ta", "bad", "o/bad"), self.repository("ta")), "u"
             )
         self.assertEqual(len(catalog.data["units"]), 1)
         self.assertEqual(sources[0]["error"], "unexpected RuntimeError")
@@ -323,6 +355,12 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.status("/auth/logout", {}), 200)
         self.assertEqual(self.status("/api/me"), 401)
 
+    def test_another_applications_cookie_does_not_end_the_session(self) -> None:
+        self.status("/auth/login")
+        session = next(c for c in self.browser.jar if c.name == "session")
+        cookie = f'other={{"a": 1}}; session={session.value}'
+        self.assertEqual(Browser(self.base).request("/api/me", headers={"Cookie": cookie})[0], 200)
+
     def test_another_site_cannot_post(self) -> None:
         self.status("/auth/login")
         for path in ("/api/catalog", "/auth/logout"):
@@ -331,7 +369,8 @@ class ServerTests(unittest.TestCase):
 
     def test_a_callback_this_browser_did_not_start_is_refused(self) -> None:
         with self.assertLogs("architecture_builder", "WARNING"):
-            self.assertEqual(self.status("/auth/callback?code=ta&state=forged"), 400)
+            _, page = self.browser.request("/auth/callback?code=ta&state=forged")
+        self.assertIn(b'id="gh-gate"', page)
         self.assertEqual(self.status("/api/me"), 401)
 
     def test_a_token_revoked_later_ends_the_session(self) -> None:

@@ -12,10 +12,10 @@ import urllib.request
 import zlib
 from collections.abc import Callable
 from http.client import HTTPMessage
-from typing import IO
+from typing import IO, Any
 from urllib.parse import quote, urlencode, urlsplit
 
-from workunits.frontmatter import parse_frontmatter
+from workunits.frontmatter import parse_frontmatter, split_frontmatter
 
 from .config import Repository, Settings
 
@@ -24,7 +24,10 @@ MAX_ARCHIVE_BYTES = 200 * 1024 * 1024
 MAX_UNPACKED_BYTES = 512 * 1024 * 1024
 MAX_MARKDOWN_BYTES = 1024 * 1024
 MAX_IMAGE_BYTES = 512 * 1024
-MAX_KEPT_BYTES = 64 * 1024 * 1024
+MAX_KEPT_BYTES = 16 * 1024 * 1024
+MAX_UNITS = 3000
+MAX_FRONT_MATTER_CHARS = 32 * 1024
+MAX_BRACKETS_PER_LINE = 64
 
 
 def logo_path(unit_path: str, value: str) -> str:
@@ -163,10 +166,25 @@ def _read(archive: bytes, repository: Repository, wanted: Callable[[str], int]) 
     return files
 
 
+def read_front_matter(content: bytes) -> dict[str, Any] | None:
+    """The parser's time grows with nesting depth times length: anyone who owns a repository
+    chooses both, so they are bounded before it runs. Raises ValueError."""
+    text = content.decode("utf-8-sig").replace("\r\n", "\n")
+    raw, _ = split_frontmatter(text)
+    if raw is not None and (
+        len(raw) > MAX_FRONT_MATTER_CHARS
+        or any(
+            line.count("[") + line.count("{") > MAX_BRACKETS_PER_LINE for line in raw.split("\n")
+        )
+    ):
+        raise ValueError("front matter too large or too deeply nested")
+    return parse_frontmatter(text)[0]
+
+
 def _logo(content: bytes) -> str:
     """The `logo` of a file, read by the parser that will read the unit."""
     try:
-        front, _ = parse_frontmatter(content.decode("utf-8-sig").replace("\r\n", "\n"))
+        front = read_front_matter(content)
     except (ValueError, RecursionError):  # reported when the catalog is built
         return ""
     value = (front or {}).get("logo")
@@ -183,6 +201,8 @@ def extract(archive: bytes, repository: Repository) -> dict[str, bytes]:
         )
 
     files = _read(archive, repository, unit)
+    if len(files) > MAX_UNITS:
+        raise GitHubError(f"{repository.repo}: more than {MAX_UNITS} markdown files under the path")
     logos = {logo_path(path, value) for path, content in files.items() if (value := _logo(content))}
     logos = {path for path in logos if path.lower().endswith(IMAGE_SUFFIXES)}
     if logos:

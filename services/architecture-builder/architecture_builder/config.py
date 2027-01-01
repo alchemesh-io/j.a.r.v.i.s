@@ -35,6 +35,15 @@ class Settings:
     )
 
     @property
+    def origin(self) -> str:
+        """As a browser writes it: lowercase host, no default port."""
+        parts = urlsplit(self.public_url)
+        host = parts.hostname or ""
+        default = {"https": 443, "http": 80}.get(parts.scheme)
+        port = f":{parts.port}" if parts.port and parts.port != default else ""
+        return f"{parts.scheme}://{host}{port}"
+
+    @property
     def secure(self) -> bool:
         return self.public_url.startswith("https://")
 
