@@ -2548,6 +2548,7 @@
     if (v && typeof v === "object") {
       return Object.fromEntries(Object.entries(v).filter(([k]) => /^\w+$/.test(k) && k !== "__proto__").map(([k, x]) => [k, clean(x, k)]).filter(([, x]) => x !== undefined));
     }
+    if (key === "s" && /^[lrtb]$/.test(v)) return v;                           // the side of a pinned link end; elsewhere `s` is a step number
     if (NUMBER_KEYS.has(key)) return Number.isFinite(Number(v)) ? Number(v) : undefined;
     if (TEXT_KEYS.has(key)) return typeof v === "string" ? v : undefined;
     if (typeof v !== "string") return v;
@@ -2575,6 +2576,14 @@
     requestAnimationFrame(() => { if (doc.nodes.length && !d.view) fit(); });
   }
   function addTab(d) {                                                              // a diagram in a new tab; an empty current tab is reused
+    const before = { tabs: tabs.map((t) => ({ ...t })), activeTab, doc, past: hist.past, future: hist.future };
+    try { openInTab(d); } catch (error) {                                           // a diagram that cannot be drawn leaves the open ones as they were
+      tabs = before.tabs; activeTab = before.activeTab;
+      load(before.doc); hist.past = before.past; hist.future = before.future;
+      throw error;
+    }
+  }
+  function openInTab(d) {
     if (!doc.nodes.length && d) { load(d); return; }
     syncTab(); const cur = tabs.find((t) => t.id === activeTab); if (cur) cur.hist = { past: hist.past, future: hist.future };
     activeTab = uid(); tabs.push({ id: activeTab, doc: null });
@@ -2976,18 +2985,23 @@
   renderPalette(); applyPanels(); renderShapes(); setPtab(ptab);
   let start = null, saved = null;
   if (!RO) try { start = JSON.parse(localStorage.getItem("bb.autosave") || "null"); saved = JSON.parse(localStorage.getItem("bb.tabs") || "null"); } catch { start = null; }
-  try {
-  if (saved && Array.isArray(saved.docs) && saved.docs.length && saved.docs.every((d) => d && d.format)) {
-    tabs = saved.docs.map((d) => ({ id: uid(), doc: d }));
-    const ai = Math.max(0, saved.docs.findIndex((d) => start && d.name === start.name)); activeTab = tabs[ai].id;
+  // each saved diagram is tried alone: one that cannot be drawn is set aside, the others are restored
+  const drawable = (d) => {
+    try { tabs = []; activeTab = null; load(JSON.parse(JSON.stringify(d))); return true; } catch (error) {
+      console.error("builder: cannot restore a diagram", error);
+      try { localStorage.setItem("bb.autosave.broken." + Date.now(), JSON.stringify(d)); } catch { /* storage unavailable */ }
+      return false;
+    }
+  };
+  const docs = saved && Array.isArray(saved.docs) ? saved.docs.filter((d) => d && d.format && drawable(d)) : [];
+  const last = !docs.length && start && start.format && drawable(start) ? start : null;
+  tabs = []; activeTab = null;
+  if (docs.length) {
+    tabs = docs.map((d) => ({ id: uid(), doc: d }));
+    const ai = Math.max(0, docs.findIndex((d) => start && d.name === start.name)); activeTab = tabs[ai].id;
     load(JSON.parse(JSON.stringify(tabs[ai].doc)));
     tabs.forEach((t, i) => { if (i !== ai) t.doc = { ...blank(t.doc.name), ...t.doc, groups: t.doc.groups || [] }; });
-  } else load(start && start.format ? start : blank());
-  } catch (error) {                                                                 // a broken autosave must not lock the editor: set it aside and start blank
-    console.error("builder: cannot restore the last session", error);
-    try { localStorage.setItem("bb.autosave.broken", localStorage.getItem("bb.tabs") || localStorage.getItem("bb.autosave")); } catch { /* storage unavailable */ }
-    tabs = []; activeTab = null; load(blank());
-  }
+  } else load(last || blank());
   render();
   if (RO) { const op = document.getElementById("bb-embed-open"); if (op && SRC) { op.href = location.pathname + "?open=" + encodeURIComponent(SRC); op.hidden = false; } }
   function tellHeight() {                                                           // the height at which the whole diagram fits the width of the frame, for the page that embeds the viewer

@@ -17,7 +17,7 @@ from unittest import mock
 import helpers  # noqa: F401
 from architecture_builder.catalog import Snapshot, build_catalog
 from architecture_builder.config import Config, ConfigError, Repository, load_config
-from architecture_builder.github import _SameOriginAuth, extract
+from architecture_builder.github import GitHubError, _SameOriginAuth, extract
 from architecture_builder.server import BuilderServer, render_page
 from architecture_builder.store import Store
 from fake_github import FakeGitHub, tarball, unit
@@ -104,6 +104,20 @@ class GitHubTests(unittest.TestCase):
         )
         files = extract(archive, Repository("a", "o/r", "units"))
         self.assertEqual(sorted(files), ["assets/logo.svg", "units/service/a.md"])
+
+    def test_finds_logos_as_the_parser_reads_them(self) -> None:
+        archive = tarball(
+            {"units/a.md": b'---\n"logo": my logo.svg\n---\n', "units/my logo.svg": LOGO}
+        )
+        self.assertIn("units/my logo.svg", extract(archive, Repository("a", "o/r", "units")))
+
+    def test_bounds_what_an_archive_unpacks_to(self) -> None:
+        archive = tarball({"big.bin": b"0" * 2048})
+        with (
+            mock.patch("architecture_builder.github.MAX_UNPACKED_BYTES", 1024),
+            self.assertRaises(GitHubError),
+        ):
+            extract(archive, Repository("a", "o/r", ""))
 
 
 class CatalogTests(unittest.TestCase):

@@ -5,7 +5,6 @@ from __future__ import annotations
 import http.client
 import io
 import posixpath
-import re
 import tarfile
 import urllib.error
 import urllib.request
@@ -15,16 +14,16 @@ from http.client import HTTPMessage
 from typing import IO
 from urllib.parse import quote, urlsplit
 
+from workunits.frontmatter import parse_frontmatter
+
 from .config import Repository
 
 IMAGE_SUFFIXES = (".svg", ".png", ".jpg", ".jpeg", ".webp")
 MAX_ARCHIVE_BYTES = 200 * 1024 * 1024
+MAX_UNPACKED_BYTES = 512 * 1024 * 1024
 MAX_MARKDOWN_BYTES = 1024 * 1024
 MAX_IMAGE_BYTES = 512 * 1024
 MAX_KEPT_BYTES = 64 * 1024 * 1024
-
-
-_LOGO = re.compile(r"""^logo:[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s#]+))""", re.MULTILINE)
 
 
 def logo_path(unit_path: str, value: str) -> str:
@@ -102,10 +101,13 @@ def fetch_files(repository: Repository, sha: str) -> dict[str, bytes]:
 def _read(archive: bytes, repository: Repository, wanted: Callable[[str], int]) -> dict[str, bytes]:
     """Read into memory the members `wanted` gives a size limit: nothing is written to disk."""
     files: dict[str, bytes] = {}
-    kept = 0
+    kept = unpacked = 0
     try:
         with tarfile.open(fileobj=io.BytesIO(archive), mode="r|gz") as tar:
             for member in tar:
+                unpacked += member.size  # skipping a member still decompresses it
+                if unpacked > MAX_UNPACKED_BYTES:
+                    raise GitHubError(f"{repository.repo}: the archive is too large once unpacked")
                 path = member.name.partition("/")[2]  # drop the `owner-repo-sha/` folder
                 if not member.isfile() or ".." in path.split("/"):
                     continue
@@ -122,6 +124,16 @@ def _read(archive: bytes, repository: Repository, wanted: Callable[[str], int]) 
     return files
 
 
+def _logo(content: bytes) -> str:
+    """The `logo` of a file, read by the parser that will read the unit."""
+    try:
+        front, _ = parse_frontmatter(content.decode("utf-8-sig").replace("\r\n", "\n"))
+    except (ValueError, RecursionError):  # reported when the catalog is built
+        return ""
+    value = (front or {}).get("logo")
+    return value if isinstance(value, str) else ""
+
+
 def extract(archive: bytes, repository: Repository) -> dict[str, bytes]:
     """The work units first, then only the images they reference."""
     prefix = f"{repository.path}/" if repository.path else ""
@@ -132,11 +144,7 @@ def extract(archive: bytes, repository: Repository) -> dict[str, bytes]:
         )
 
     files = _read(archive, repository, unit)
-    logos = {
-        logo_path(path, next(filter(None, match.groups())))
-        for path, content in files.items()
-        for match in _LOGO.finditer(content.decode("utf-8", "replace"))
-    }
+    logos = {logo_path(path, value) for path, content in files.items() if (value := _logo(content))}
     logos = {path for path in logos if path.lower().endswith(IMAGE_SUFFIXES)}
     if logos:
         files |= _read(archive, repository, lambda path: MAX_IMAGE_BYTES if path in logos else -1)
