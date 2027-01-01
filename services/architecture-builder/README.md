@@ -69,6 +69,6 @@ if it has a `type`, one meaning "work unit"). `index.md`, `log.md` and `README.m
   browser holds a random session cookie (`HttpOnly`, `SameSite=Lax`, `Secure` on https).
 - A session lasts up to 8 hours, and ends when GitHub refuses the token. A restart signs everyone out.
 - **Run a single replica**, or use sticky sessions: sessions are not shared.
-- One account has at most 3 sessions and one download at a time; front matter size and nesting are
-  bounded, and a catalog keeps at most 4 MB of logos.
+- One account has at most 3 sessions and one load at a time. Per repository: 3,000 markdown files,
+  32 KB of front matter per file and 2 MB in all. A catalog keeps at most 500 logos and 4 MB.
 - There is no rate limit. Put one in front of a service exposed to the internet.

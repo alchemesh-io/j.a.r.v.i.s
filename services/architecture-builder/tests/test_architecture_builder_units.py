@@ -22,13 +22,13 @@ from architecture_builder.config import (
     load_settings,
     parse_repositories,
 )
+from architecture_builder.documents import parse_documents
 from architecture_builder.github import (
     GitHubError,
     _SameOriginAuth,
     extract,
-    read_front_matter,
 )
-from architecture_builder.loader import Loader, Unauthorized
+from architecture_builder.loader import Busy, Loader, Unauthorized
 from architecture_builder.server import BuilderServer
 from fake_github import CLIENT_ID, CLIENT_SECRET, Browser, FakeGitHub, tarball, unit
 
@@ -55,7 +55,7 @@ def declared(**values: object) -> dict[str, object]:
 
 
 def snapshot(files: dict[str, bytes], name: str = "a") -> Snapshot:
-    return Snapshot(Repository(name, "o/r", "units"), "c" * 40, files)
+    return Snapshot(Repository(name, "o/r", "units"), "c" * 40, files, parse_documents(files))
 
 
 class ConfigTests(unittest.TestCase):
@@ -132,13 +132,14 @@ class GitHubTests(unittest.TestCase):
             }
         )
         files = extract(archive, Repository("a", "o/r", "units"))
-        self.assertEqual(sorted(files), ["assets/logo.svg", "units/service/a.md"])
+        self.assertEqual(sorted(files.files), ["assets/logo.svg", "units/service/a.md"])
 
     def test_finds_logos_as_the_parser_reads_them(self) -> None:
         archive = tarball(
             {"units/a.md": b'---\n"logo": my logo.svg\n---\n', "units/my logo.svg": LOGO}
         )
-        self.assertIn("units/my logo.svg", extract(archive, Repository("a", "o/r", "units")))
+        files = extract(archive, Repository("a", "o/r", "units")).files
+        self.assertIn("units/my logo.svg", files)
 
     def test_bounds_what_an_archive_unpacks_to(self) -> None:
         archive = tarball({"big.bin": b"0" * 2048})
@@ -225,12 +226,33 @@ class LimitTests(unittest.TestCase):
         self.assertEqual(sum(sessions.get(key) is not None for key in bobs), 3)
 
     def test_costly_front_matter_is_not_parsed(self) -> None:
-        for content in (
-            b"---\nkind: a\nx: " + b"[" * 400 + b"\n---\n",
-            b"---\nkind: a\nx: " + b"y" * 40_000 + b"\n---\n",
-        ):
-            with self.assertRaises(ValueError):
-                read_front_matter(content)
+        files = {
+            "nested.md": b"---\nkind: a\nx: " + b"[" * 400 + b"\n---\n",
+            "long.md": b"---\nkind: a\nx: " + b"y" * 40_000 + b"\n---\n",
+        }
+        documents = parse_documents(files)
+        self.assertEqual((documents.fronts, len(documents.problems)), ({}, 2))
+
+    def test_the_front_matter_of_a_repository_has_a_total_budget(self) -> None:
+        files = {
+            f"{i:03}.md": b"---\nkind: a\nx: " + b"y" * 30_000 + b"\n---\n" for i in range(100)
+        }
+        documents = parse_documents(files)
+        self.assertLess(len(documents.fronts), 70)
+        self.assertIn("too much front matter", documents.problems[0])
+
+    def test_empty_logos_are_bounded_too(self) -> None:
+        files = {f"units/{i}.md": unit("K", f"u{i}", f"logo: {i}.png\n") for i in range(600)}
+        files |= {f"units/{i}.png": b"" for i in range(600)}
+        self.assertEqual(len(build_catalog([snapshot(files)]).logos), 500)
+
+    def test_one_load_at_a_time_per_account(self) -> None:
+        loader = Loader()
+        loader._users["alice"] = lock = threading.Lock()
+        with lock, mock.patch("architecture_builder.loader.BUSY_SECONDS", 0.01):
+            with self.assertRaises(Busy):
+                loader.load((), "alice")
+            loader.load((), "bob")
 
     def test_logos_of_a_catalog_are_bounded(self) -> None:
         files = {f"units/{i}.md": unit("K", f"u{i}", f"logo: {i}.png\n") for i in range(10)}

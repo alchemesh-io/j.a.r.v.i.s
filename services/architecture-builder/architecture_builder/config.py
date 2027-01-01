@@ -39,6 +39,8 @@ class Settings:
         """As a browser writes it: lowercase host, no default port."""
         parts = urlsplit(self.public_url)
         host = parts.hostname or ""
+        if ":" in host:
+            host = f"[{host}]"  # IPv6
         default = {"https": 443, "http": 80}.get(parts.scheme)
         port = f":{parts.port}" if parts.port and parts.port != default else ""
         return f"{parts.scheme}://{host}{port}"

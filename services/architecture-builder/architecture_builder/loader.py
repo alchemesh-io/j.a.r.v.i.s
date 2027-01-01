@@ -12,10 +12,11 @@ from collections import OrderedDict
 
 from .catalog import Catalog, Snapshot, build_catalog
 from .config import Repository
-from .github import GitHubError, fetch_files, resolve_sha
+from .github import Download, GitHubError, extract, fetch_archive, resolve_sha
 
 LOG = logging.getLogger("architecture_builder")
 MAX_CACHE_BYTES = 256 * 1024 * 1024
+BUSY_SECONDS = 30
 _Key = tuple[str, str, str]
 
 
@@ -23,41 +24,56 @@ class Unauthorized(Exception):
     """GitHub no longer accepts the user's token."""
 
 
+class Busy(Exception):
+    """This account already has a load running."""
+
+
 class Loader:
     def __init__(self, parallel: int = 4) -> None:
-        self._cache: OrderedDict[_Key, dict[str, bytes]] = OrderedDict()
+        self._cache: OrderedDict[_Key, Download] = OrderedDict()
         self._lock = threading.Lock()
         self._downloads = threading.Semaphore(parallel)  # each one holds an archive in memory
-        self._users: dict[str, threading.Lock] = {}  # one download at a time per user
+        self._users: dict[str, threading.Lock] = {}  # one load at a time per account
 
-    def _files(self, repository: Repository, sha: str, login: str) -> dict[str, bytes]:
+    def _download(self, repository: Repository, sha: str) -> Download:
         key = (repository.repo.lower(), repository.path, sha)
         with self._lock:
             if key in self._cache:
                 self._cache.move_to_end(key)
                 return self._cache[key]
-            user = self._users.setdefault(login, threading.Lock())
-        with user, self._downloads:
-            files = fetch_files(repository, sha)
+        with self._downloads:
+            archive = fetch_archive(repository, sha)
+        download = extract(archive, repository)  # parsing holds no shared slot
         with self._lock:
-            self._cache[key] = files
-            sizes = {k: sum(map(len, v.values())) for k, v in self._cache.items()}
+            self._cache[key] = download
+            sizes = {k: sum(map(len, v.files.values())) for k, v in self._cache.items()}
             total = sum(sizes.values())
             while total > MAX_CACHE_BYTES and len(self._cache) > 1:
                 total -= sizes[self._cache.popitem(last=False)[0]]
-        return files
+        return download
 
     def load(
         self, repositories: tuple[Repository, ...], login: str
     ) -> tuple[Catalog, list[dict[str, str]]]:
         """A repository that fails is reported and left out; the others load."""
+        with self._lock:
+            user = self._users.setdefault(login, threading.Lock())
+        if not user.acquire(timeout=BUSY_SECONDS):
+            raise Busy
+        try:
+            return self._load(repositories)
+        finally:
+            user.release()
+
+    def _load(self, repositories: tuple[Repository, ...]) -> tuple[Catalog, list[dict[str, str]]]:
         snapshots: list[Snapshot] = []
         sources: list[dict[str, str]] = []
         for repository in repositories:
             source = {"name": repository.name, "repo": repository.repo, "sha": "", "error": ""}
             try:
                 sha = resolve_sha(repository)
-                snapshot = Snapshot(repository, sha, self._files(repository, sha, login))
+                download = self._download(repository, sha)
+                snapshot = Snapshot(repository, sha, download.files, download.documents)
                 build_catalog([snapshot])  # content that cannot be parsed stays out
                 snapshots.append(snapshot)
                 source["sha"] = sha

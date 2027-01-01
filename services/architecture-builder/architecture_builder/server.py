@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 from .auth import SESSION_SECONDS, Session, Sessions, finish_sign_in, start_sign_in
 from .config import ConfigError, Settings, parse_repositories
 from .github import GitHubError
-from .loader import Loader, Unauthorized
+from .loader import Busy, Loader, Unauthorized
 
 LOG = logging.getLogger("architecture_builder")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -165,6 +165,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             catalog, sources = self.server.loader.load(repositories, session.login)
+        except Busy:
+            self._json(
+                {"error": "your repositories are already loading"}, HTTPStatus.TOO_MANY_REQUESTS
+            )
+            return
         except Unauthorized:
             self.server.sessions.delete(self._cookie("session"))
             self._signed_out()

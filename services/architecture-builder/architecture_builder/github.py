@@ -11,13 +11,13 @@ import urllib.error
 import urllib.request
 import zlib
 from collections.abc import Callable
+from dataclasses import dataclass
 from http.client import HTTPMessage
-from typing import IO, Any
+from typing import IO
 from urllib.parse import quote, urlencode, urlsplit
 
-from workunits.frontmatter import parse_frontmatter, split_frontmatter
-
 from .config import Repository, Settings
+from .documents import Documents, parse_documents
 
 IMAGE_SUFFIXES = (".svg", ".png", ".jpg", ".jpeg", ".webp")
 MAX_ARCHIVE_BYTES = 200 * 1024 * 1024
@@ -26,8 +26,7 @@ MAX_MARKDOWN_BYTES = 1024 * 1024
 MAX_IMAGE_BYTES = 512 * 1024
 MAX_KEPT_BYTES = 16 * 1024 * 1024
 MAX_UNITS = 3000
-MAX_FRONT_MATTER_CHARS = 32 * 1024
-MAX_BRACKETS_PER_LINE = 64
+MAX_PATH_CHARS = 300
 
 
 def logo_path(unit_path: str, value: str) -> str:
@@ -134,10 +133,8 @@ def resolve_sha(repository: Repository) -> str:
     return sha
 
 
-def fetch_files(repository: Repository, sha: str) -> dict[str, bytes]:
-    """The markdown files under the work-units folder, and the images they use as logos."""
-    archive = _get(repository, f"tarball/{sha}", "application/vnd.github+json", MAX_ARCHIVE_BYTES)
-    return extract(archive, repository)
+def fetch_archive(repository: Repository, sha: str) -> bytes:
+    return _get(repository, f"tarball/{sha}", "application/vnd.github+json", MAX_ARCHIVE_BYTES)
 
 
 def _read(archive: bytes, repository: Repository, wanted: Callable[[str], int]) -> dict[str, bytes]:
@@ -166,32 +163,13 @@ def _read(archive: bytes, repository: Repository, wanted: Callable[[str], int]) 
     return files
 
 
-def read_front_matter(content: bytes) -> dict[str, Any] | None:
-    """The parser's time grows with nesting depth times length: anyone who owns a repository
-    chooses both, so they are bounded before it runs. Raises ValueError."""
-    text = content.decode("utf-8-sig").replace("\r\n", "\n")
-    raw, _ = split_frontmatter(text)
-    if raw is not None and (
-        len(raw) > MAX_FRONT_MATTER_CHARS
-        or any(
-            line.count("[") + line.count("{") > MAX_BRACKETS_PER_LINE for line in raw.split("\n")
-        )
-    ):
-        raise ValueError("front matter too large or too deeply nested")
-    return parse_frontmatter(text)[0]
+@dataclass(frozen=True)
+class Download:
+    files: dict[str, bytes]
+    documents: Documents
 
 
-def _logo(content: bytes) -> str:
-    """The `logo` of a file, read by the parser that will read the unit."""
-    try:
-        front = read_front_matter(content)
-    except (ValueError, RecursionError):  # reported when the catalog is built
-        return ""
-    value = (front or {}).get("logo")
-    return value if isinstance(value, str) else ""
-
-
-def extract(archive: bytes, repository: Repository) -> dict[str, bytes]:
+def extract(archive: bytes, repository: Repository) -> Download:
     """The work units first, then only the images they reference."""
     prefix = f"{repository.path}/" if repository.path else ""
 
@@ -203,8 +181,13 @@ def extract(archive: bytes, repository: Repository) -> dict[str, bytes]:
     files = _read(archive, repository, unit)
     if len(files) > MAX_UNITS:
         raise GitHubError(f"{repository.repo}: more than {MAX_UNITS} markdown files under the path")
-    logos = {logo_path(path, value) for path, content in files.items() if (value := _logo(content))}
-    logos = {path for path in logos if path.lower().endswith(IMAGE_SUFFIXES)}
+    documents = parse_documents(files)
+    logos = {
+        logo_path(path, value)
+        for path, front in documents.fronts.items()
+        if isinstance(value := front.get("logo"), str) and value
+    }
+    logos = {p for p in logos if p.lower().endswith(IMAGE_SUFFIXES) and len(p) <= MAX_PATH_CHARS}
     if logos:
         files |= _read(archive, repository, lambda path: MAX_IMAGE_BYTES if path in logos else -1)
-    return files
+    return Download(files, documents)

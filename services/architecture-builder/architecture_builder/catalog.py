@@ -14,12 +14,12 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
 
-from workunits.frontmatter import FrontmatterError
-
 from .config import Repository
-from .github import logo_path, read_front_matter
+from .documents import Documents
+from .github import logo_path
 
-MAX_LOGO_BYTES = 4 * 1024 * 1024  # held by every session that shows them
+MAX_LOGO_BYTES = 4 * 1024 * 1024  # held by every session that shows them, URLs included
+MAX_LOGOS = 500
 RESERVED_FILES = {"index.md", "log.md", "readme.md"}
 CONTENT_TYPES = {
     ".svg": "image/svg+xml",
@@ -42,6 +42,20 @@ class Snapshot:
     repository: Repository
     sha: str
     files: dict[str, bytes]
+    documents: Documents
+
+
+class _Logos:
+    def __init__(self) -> None:
+        self.urls: dict[str, tuple[str, bytes]] = {}
+        self.size = 0
+
+    def __contains__(self, url: str) -> bool:
+        return url in self.urls
+
+    def add(self, url: str, content_type: str, content: bytes, size: int) -> None:
+        self.urls[url] = (content_type, content)
+        self.size += size
 
 
 @dataclass(frozen=True)
@@ -59,15 +73,9 @@ def _text(value: object) -> str:
 
 def _units(snapshot: Snapshot, warnings: list[str]) -> Iterator[tuple[str, dict[str, Any]]]:
     prefix = f"{snapshot.repository.path}/" if snapshot.repository.path else ""
-    for path, content in sorted(snapshot.files.items()):
-        if not path.startswith(prefix) or not path.lower().endswith(".md"):
-            continue
-        if posixpath.basename(path).lower() in RESERVED_FILES:
-            continue
-        try:
-            front = read_front_matter(content)
-        except (ValueError, RecursionError, FrontmatterError) as error:
-            warnings.append(f"{snapshot.repository.name}: {path}: {error}")
+    warnings.extend(f"{snapshot.repository.name}: {p}" for p in snapshot.documents.problems)
+    for path, front in snapshot.documents.fronts.items():
+        if not path.startswith(prefix) or posixpath.basename(path).lower() in RESERVED_FILES:
             continue
         kind_of_document = _text((front or {}).get("type")).replace(" ", "").lower()
         if front and ":" in _text(front.get("kind")):
@@ -107,9 +115,7 @@ def _colors(kind: str) -> dict[str, str]:
     return {"fill": fill, "stroke": stroke}
 
 
-def _logo(
-    snapshot: Snapshot, unit_path: str, value: str, logos: dict[str, tuple[str, bytes]]
-) -> str:
+def _logo(snapshot: Snapshot, unit_path: str, value: str, logos: _Logos) -> str:
     """Repository images only: an external URL would make every viewer call a third party."""
     if not value:
         return ""
@@ -119,16 +125,18 @@ def _logo(
     if content is None or content_type is None:
         return ""
     url = f"logos/{snapshot.repository.name}/{quote(path)}"
-    if url not in logos and sum(len(c) for _, c in logos.values()) + len(content) > MAX_LOGO_BYTES:
-        return ""
-    logos[url] = (content_type, content)
+    if url not in logos:
+        size = len(url) + len(content)
+        if len(logos.urls) >= MAX_LOGOS or logos.size + size > MAX_LOGO_BYTES:
+            return ""
+        logos.add(url, content_type, content, size)
     return url
 
 
 def build_catalog(snapshots: list[Snapshot]) -> Catalog:
     """Merge the repositories, in declaration order: the first one to define a unit wins."""
     warnings: list[str] = []
-    logos: dict[str, tuple[str, bytes]] = {}
+    logos = _Logos()
     items: dict[tuple[str, str], dict[str, Any]] = {}
     for snapshot in snapshots:
         repository = snapshot.repository
@@ -156,4 +164,4 @@ def build_catalog(snapshots: list[Snapshot]) -> Catalog:
     ordered = sorted(items.values(), key=lambda u: (u["kind"].lower(), u["title"].lower()))
     kinds = list(dict.fromkeys(u["kind"] for u in ordered))
     data = {"units": ordered, "kinds": kinds, "colors": {kind: _colors(kind) for kind in kinds}}
-    return Catalog(data=data, logos=logos, warnings=warnings)
+    return Catalog(data=data, logos=logos.urls, warnings=warnings)
