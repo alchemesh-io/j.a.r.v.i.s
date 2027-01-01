@@ -81,14 +81,31 @@ class FakeGitHub:
                 if url.path == "/user":
                     self._send(json.dumps({"login": login}).encode())
                     return
+                readable = [
+                    {"full_name": name, "default_branch": "main", "private": True}
+                    for name, repo in fake.repos.items()
+                    if login in repo["readers"]
+                ]
+                if url.path == "/user/installations":
+                    self._send(json.dumps({"installations": [{"id": 1}]}).encode())
+                    return
+                if url.path == "/user/installations/1/repositories":
+                    self._send(json.dumps({"repositories": readable}).encode())
+                    return
                 parts = url.path.strip("/").split("/")
                 repo = fake.repos.get("/".join(parts[1:3]))
                 if repo is None or login not in repo["readers"]:
                     self.send_error(404)
                     return
-                self._send(
-                    repo["sha"].encode() if parts[3] == "commits" else tarball(repo["files"])
-                )
+                if parts[3] == "branches":
+                    names = repo.get("branches", ["main"])
+                    self._send(json.dumps([{"name": name} for name in names]).encode())
+                elif parts[3] == "git":
+                    tree = [{"path": path, "type": "blob"} for path in repo["files"]]
+                    self._send(json.dumps({"tree": tree, "truncated": False}).encode())
+                else:
+                    sha = repo["sha"].encode()
+                    self._send(sha if parts[3] == "commits" else tarball(repo["files"]))
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"

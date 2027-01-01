@@ -93,6 +93,27 @@ class ArchitectureBuilderContract(unittest.TestCase):
         self.assertEqual(browser.request("/api/me")[0], 401)
         self.assertEqual(browser.request("/api/catalog", {"repositories": REPOSITORIES})[0], 401)
 
+    def test_a_user_picks_among_the_repositories_branches_and_folders_they_can_read(self) -> None:
+        self.github.signing_in = "token-bob"
+        browser = Browser(self.base)
+        self.assertEqual(browser.request("/api/repos")[0], 401)
+        browser.request("/auth/login")
+
+        def get(path: str, key: str) -> object:
+            status, body = browser.request(path)
+            self.assertEqual(status, 200, body)
+            return json.loads(body)[key]
+
+        self.assertEqual(
+            get("/api/repos", "repositories"),
+            [{"repo": "acme/platform", "default_branch": "main", "private": True}],
+        )
+        self.assertEqual(get("/api/branches?repo=acme/platform", "branches"), ["main"])
+        folders = get("/api/folders?repo=acme/platform&ref=main", "folders")
+        assert isinstance(folders, list)
+        self.assertIn({"path": "arch/work-units", "files": 1}, folders)
+        self.assertEqual(browser.request("/api/branches?repo=acme/data")[0], 502)
+
     def test_each_user_sees_what_their_github_account_can_read(self) -> None:
         self.assertEqual(self.units_seen_by("token-alice"), ["Service:api", "Technology:queue"])
         self.assertEqual(self.units_seen_by("token-bob"), ["Service:api"])

@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from . import browse
 from .auth import SESSION_SECONDS, Session, Sessions, finish_sign_in, start_sign_in
 from .config import ConfigError, Settings, parse_repositories
 from .github import GitHubError
@@ -96,6 +97,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"login": session.login})
             else:
                 self._signed_out()
+        elif path in {"/api/repos", "/api/branches", "/api/folders"}:
+            self._browse(path, parse_qs(url.query))
         elif path.startswith("/logos/"):
             session = self._session()
             logo = session.logos.get(path[1:]) if session else None
@@ -144,6 +147,42 @@ class Handler(BaseHTTPRequestHandler):
                 self._set_cookie("signin", "", 0),
             ],
         )
+
+    def _browse(self, path: str, query: dict[str, list[str]]) -> None:
+        """The lists behind the repository picker, one request at a time per account."""
+        session = self._session()
+        if not session:
+            self._signed_out()
+            return
+        settings = self.server.settings
+        try:
+            with self.server.loader.exclusive(f"browse:{session.login}"):
+                if path == "/api/repos":
+                    repositories = browse.list_repositories(settings, session.token)
+                    self._json({"repositories": repositories})
+                    return
+                raw = {
+                    "name": "browse",
+                    "repo": query.get("repo", [""])[0],
+                    "path": "",
+                    "ref": query.get("ref", [""])[0],
+                }
+                (repository,) = parse_repositories([raw], settings, session.token)
+                if path == "/api/branches":
+                    self._json({"branches": browse.list_branches(repository)})
+                else:
+                    folders, truncated = browse.list_folders(repository)
+                    self._json({"folders": folders, "truncated": truncated})
+        except ConfigError as error:
+            self._json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
+        except Busy:
+            self._json({"error": "still loading, try again"}, HTTPStatus.TOO_MANY_REQUESTS)
+        except GitHubError as error:
+            if error.status == 401:
+                self.server.sessions.delete(self._cookie("session"))
+                self._signed_out()
+                return
+            self._json({"error": str(error)}, HTTPStatus.BAD_GATEWAY)
 
     def _catalog(self) -> None:
         session = self._session()

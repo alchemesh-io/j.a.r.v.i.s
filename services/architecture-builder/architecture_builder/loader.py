@@ -9,6 +9,8 @@ from __future__ import annotations
 import logging
 import threading
 from collections import OrderedDict
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from .catalog import Catalog, Snapshot, build_catalog
 from .config import Repository
@@ -58,14 +60,20 @@ class Loader:
         self, repositories: tuple[Repository, ...], login: str
     ) -> tuple[Catalog, list[dict[str, str]]]:
         """A repository that fails is reported and left out; the others load."""
+        with self.exclusive(login):
+            return self._load(repositories)
+
+    @contextmanager
+    def exclusive(self, key: str) -> Iterator[None]:
+        """One piece of work at a time for a key, or Busy."""
         with self._lock:
-            user = self._users.setdefault(login, threading.Lock())
-        if not user.acquire(timeout=BUSY_SECONDS):
+            lock = self._users.setdefault(key, threading.Lock())
+        if not lock.acquire(timeout=BUSY_SECONDS):
             raise Busy
         try:
-            return self._load(repositories)
+            yield
         finally:
-            user.release()
+            lock.release()
 
     def _load(self, repositories: tuple[Repository, ...]) -> tuple[Catalog, list[dict[str, str]]]:
         snapshots: list[Snapshot] = []

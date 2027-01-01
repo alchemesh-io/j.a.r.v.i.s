@@ -711,9 +711,21 @@ body { overflow: hidden; }
 .gh-signin, .gh-dialog button { padding: .55rem 1rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); color: var(--text); font: inherit; cursor: pointer; text-decoration: none; }
 .gh-signin, .gh-dialog button.gh-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); font-weight: 600; }
 .gh-dialog { width: min(52rem, calc(100vw - 2rem)); padding: 1.25rem; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-card); color: var(--text); }
-.gh-row { display: grid; grid-template-columns: 1fr 1.6fr 2fr 1fr auto; gap: .5rem; margin-bottom: .5rem; }
-.gh-row input { min-width: 0; padding: .45rem .6rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
-.gh-row .gh-error { grid-column: 1 / -1; color: #e03131; font-size: .85rem; }
+.gh-dialog h2 { margin: 0 0 .6rem; }
+.gh-muted { margin: .4rem 0; color: var(--text-muted); font-size: .85rem; }
+.gh-label { display: block; margin: .8rem 0 .3rem; font-weight: 600; font-size: .9rem; }
+.gh-input { box-sizing: border-box; width: 100%; padding: .55rem .7rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }
+.gh-list, .gh-cards { list-style: none; margin: .5rem 0 0; padding: 0; overflow-y: auto; }
+.gh-list { height: min(17rem, 38vh); border: 1px solid var(--border); border-radius: 8px; }
+.gh-cards { max-height: 50vh; }
+.gh-list li + li { border-top: 1px solid var(--border); }
+.gh-dialog .gh-list button { display: flex; width: 100%; justify-content: space-between; gap: 1rem; padding: .5rem .7rem; border: 0; border-radius: 0; background: none; text-align: left; overflow-wrap: anywhere; }
+.gh-dialog .gh-list button:hover, .gh-dialog .gh-list button:focus-visible { background: var(--bg-alt); }
+.gh-dialog .gh-list button[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast); }
+.gh-list small { flex: none; opacity: .7; }
+.gh-card { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .6rem .7rem; border: 1px solid var(--border); border-radius: 8px; margin-bottom: .5rem; }
+.gh-card div { flex: 1; min-width: 12rem; overflow-wrap: anywhere; }
+.gh-card small { display: block; color: var(--text-muted); }
+.gh-error { display: block; color: #e03131; font-size: .85rem; }
 .gh-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
 .gh-spacer { flex: 1; }
-@media (max-width: 640px) { .gh-row { grid-template-columns: 1fr; } }

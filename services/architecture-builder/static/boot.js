@@ -15,32 +15,140 @@
     const el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = () => reject(new Error(src)); document.body.appendChild(el);
   });
 
-  // one line per repository; values are set as properties, never as markup
-  function addRow(repository = {}, error = "") {
-    const row = document.createElement("div"); row.className = "gh-row";
-    [["name", "name", true], ["repo", "owner/repository", true], ["path", "work-units folder", false], ["ref", "branch (default)", false]].forEach(([key, hint, required]) => {
-      const input = document.createElement("input");
-      input.name = key; input.placeholder = hint; input.required = required; input.value = repository[key] || ""; input.setAttribute("aria-label", hint);
-      if (key === "name") input.pattern = "[a-z0-9][a-z0-9\\-]*";
-      row.appendChild(input);
-    });
-    const remove = document.createElement("button"); remove.type = "button"; remove.textContent = "✕"; remove.title = "Remove"; remove.onclick = () => row.remove();
-    row.appendChild(remove);
-    if (error) { const p = document.createElement("span"); p.className = "gh-error"; p.textContent = error; row.appendChild(p); }
-    rows.appendChild(row);
+  // ---------------------------------------------------------------- repository picker
+  // Names coming from GitHub are only ever set as text, never as markup.
+  const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
+  const views = ["list", "pick", "setup"];
+  const show = (view) => views.forEach((v) => { byId(`gh-view-${v}`).hidden = v !== view; });
+  const FOLDERS_SHOWN = 200, REPOS_SHOWN = 100;
+  let chosen = [], failures = [], available = null, editing = -1, draft = null, asked = 0;
+
+  async function ask(url) {
+    const response = await fetch(url);
+    const body = await response.json().catch(() => ({}));
+    if (response.status === 401) { location.reload(); }
+    if (!response.ok) throw new Error(body.error || "GitHub could not be read");
+    return body;
   }
+  // the label of a repository in the builder: from its name, unique among the chosen ones
+  function nameFor(repo) {
+    const base = repo.split("/")[1].toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 34) || "repository";
+    let name = base, n = 2;
+    while (chosen.some((r, i) => i !== editing && r.name === name)) name = `${base}-${n++}`;
+    return name;
+  }
+
+  function showList() {
+    show("list");
+    byId("gh-cards").replaceChildren(...(chosen.length ? chosen.map((r, i) => {
+      const failure = (failures.find((s) => s.name === r.name && s.error) || {}).error;
+      const text = el("div", {}, el("strong", { textContent: r.repo }), el("small", { textContent: `${r.ref || "default branch"} · ${r.path || "repository root"}` }));
+      if (failure) text.append(el("span", { className: "gh-error", textContent: failure }));
+      return el("li", { className: "gh-card" }, text,
+        el("button", { type: "button", textContent: "Change", onclick: () => { editing = i; configure(r.repo, r); } }),
+        el("button", { type: "button", textContent: "Remove", onclick: () => { chosen.splice(i, 1); showList(); } }));
+    }) : [el("li", { className: "gh-muted", textContent: "No repository yet." })]));
+  }
+
+  function listRepositories() {
+    if (!available) return;
+    const q = byId("gh-repo-q").value.trim(), found = available.filter((r) => r.repo.toLowerCase().includes(q.toLowerCase()));
+    const items = found.slice(0, REPOS_SHOWN).map((r) => el("li", {}, el("button", { type: "button", onclick: () => configure(r.repo, { default_branch: r.default_branch }) },
+      el("span", { textContent: r.repo }), el("small", { textContent: r.private ? "private" : "public" }))));
+    // a public repository does not have to be in the list
+    if (/^[\w.-]+\/[\w.-]+$/.test(q) && !available.some((r) => r.repo.toLowerCase() === q.toLowerCase())) {
+      items.push(el("li", {}, el("button", { type: "button", onclick: () => configure(q, {}) }, el("span", { textContent: `Use ${q}` }), el("small", { textContent: "not in your list" }))));
+    }
+    byId("gh-repo-list").replaceChildren(...items);
+    byId("gh-repo-note").textContent = !available.length ? "No repository found. Install the GitHub App on your account or organisation, or type a public repository as owner/name."
+      : found.length > REPOS_SHOWN ? `${found.length - REPOS_SHOWN} more: refine the search.` : !items.length ? "Nothing matches." : "";
+  }
+  async function pick() {
+    editing = -1;
+    show("pick");
+    byId("gh-repo-q").value = "";
+    byId("gh-repo-q").focus();
+    if (available) { listRepositories(); return; }
+    byId("gh-repo-list").replaceChildren();
+    byId("gh-repo-note").textContent = "Loading your repositories…";
+    try { available = (await ask("api/repos")).repositories; listRepositories(); }
+    catch (error) { byId("gh-repo-note").textContent = error.message; }
+  }
+
+  function listFolders() {
+    if (!draft || !draft.folders) return;
+    const q = byId("gh-folder-q").value.trim().toLowerCase(), found = draft.folders.filter((f) => f.path.toLowerCase().includes(q));
+    byId("gh-folder-list").replaceChildren(...found.slice(0, FOLDERS_SHOWN).map((f) => {
+      const button = el("button", { type: "button", onclick: () => { draft.path = f.path; listFolders(); } },
+        el("span", { textContent: f.path || "(repository root)" }), el("small", { textContent: `${f.files} markdown file${f.files === 1 ? "" : "s"}` }));
+      button.setAttribute("aria-pressed", String(draft.path === f.path));
+      return el("li", {}, button);
+    }));
+    byId("gh-use").disabled = draft.path === null;
+    byId("gh-setup-note").textContent = !draft.folders.length ? "This branch holds no markdown file."
+      : draft.truncated ? "This repository is very large: some folders are missing." : found.length > FOLDERS_SHOWN ? `${found.length - FOLDERS_SHOWN} more: refine the filter.` : "";
+  }
+  async function loadFolders() {
+    const request = ++asked, current = draft;
+    current.folders = null;
+    byId("gh-folder-list").replaceChildren();
+    byId("gh-use").disabled = true;
+    byId("gh-setup-note").textContent = "Loading the folders…";
+    try {
+      const { folders, truncated } = await ask(`api/folders?${new URLSearchParams({ repo: current.repo, ref: byId("gh-branch").value })}`);
+      if (request !== asked) return;                                   // an older answer, for another repository or branch
+      current.folders = folders; current.truncated = truncated;
+      if (!folders.some((f) => f.path === current.path)) {
+        const likely = folders.find((f) => f.path.toLowerCase().endsWith("work-units"));
+        current.path = likely ? likely.path : null;
+      }
+      listFolders();
+    } catch (error) { if (request === asked) byId("gh-setup-note").textContent = error.message; }
+  }
+  async function configure(repo, known) {
+    draft = { repo, path: known.path ?? null, folders: null, defaultBranch: known.default_branch || (available || []).find((r) => r.repo === repo)?.default_branch || "" };
+    const current = draft, branch = byId("gh-branch"), wanted = known.ref || "";
+    show("setup");
+    byId("gh-setup-title").textContent = repo;
+    byId("gh-folder-q").value = "";
+    branch.replaceChildren(el("option", { value: wanted, textContent: wanted || "default branch" }));
+    byId("gh-use").disabled = true;
+    byId("gh-folder-list").replaceChildren();
+    byId("gh-setup-note").textContent = "Loading the branches…";
+    try {
+      const { branches } = await ask(`api/branches?${new URLSearchParams({ repo })}`);
+      if (current !== draft) return;
+      // "" follows the default branch, whatever it is called; a saved tag or commit stays selectable
+      const options = [el("option", { value: "", textContent: current.defaultBranch ? `${current.defaultBranch} (default)` : "default branch" }),
+        ...branches.filter((b) => b !== current.defaultBranch).map((b) => el("option", { value: b, textContent: b }))];
+      if (wanted && !options.some((o) => o.value === wanted)) options.push(el("option", { value: wanted, textContent: wanted }));
+      branch.replaceChildren(...options);
+      branch.value = wanted === current.defaultBranch ? "" : wanted;
+      await loadFolders();
+    } catch (error) { if (current === draft) byId("gh-setup-note").textContent = error.message; }
+  }
+
   function openRepositories(sources = []) {
-    rows.replaceChildren();
-    const list = read();
-    (list.length ? list : [{}]).forEach((r) => addRow(r, (sources.find((s) => s.name === r.name) || {}).error));
+    chosen = read().map((r) => ({ ...r })); failures = sources;
     dialog.showModal();
+    if (chosen.length) showList(); else pick();
   }
-  byId("gh-add").onclick = () => addRow();
+  byId("gh-add").onclick = pick;
   byId("gh-cancel").onclick = () => dialog.close();
-  byId("gh-form").onsubmit = (event) => {
-    event.preventDefault();
-    const list = [...rows.children].map((row) => Object.fromEntries([...row.querySelectorAll("input")].map((i) => [i.name, i.value.trim()]).filter(([, v]) => v)));
-    try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { alert("This browser refuses to store the list."); return; }
+  dialog.querySelectorAll(".gh-back").forEach((b) => { b.onclick = () => { asked++; showList(); }; });
+  byId("gh-repo-q").oninput = listRepositories;
+  byId("gh-folder-q").oninput = listFolders;
+  byId("gh-branch").onchange = loadFolders;
+  byId("gh-use").onclick = () => {
+    const repository = { name: editing >= 0 ? chosen[editing].name : nameFor(draft.repo), repo: draft.repo };
+    if (draft.path) repository.path = draft.path;
+    if (byId("gh-branch").value) repository.ref = byId("gh-branch").value;
+    if (editing >= 0) chosen[editing] = repository; else chosen.push(repository);
+    failures = failures.filter((s) => s.name !== repository.name);
+    showList();
+  };
+  byId("gh-save").onclick = () => {
+    try { localStorage.setItem(KEY, JSON.stringify(chosen)); } catch { alert("This browser refuses to store the list."); return; }
     location.reload();
   };
 
@@ -62,10 +170,8 @@
     byId("gh-logout").title = `Signed in as ${login}`;
     byId("gh-logout").onclick = async () => { await post("auth/logout", {}); location.reload(); };
     const failed = data.sources.filter((s) => s.error);
-    if (problem || failed.length || !read().length) {
-      openRepositories(data.sources);
-      if (problem) addRow({}, problem);
-    }
+    if (problem || failed.length || !read().length) openRepositories(data.sources);
+    if (problem) alert(problem);
   } catch (error) {
     console.error("builder: cannot start", error);
     status.textContent = "The builder could not start. Reload to try again.";

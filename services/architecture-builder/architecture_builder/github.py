@@ -85,6 +85,12 @@ def _open(request: urllib.request.Request, what: str, token: str, limit: int) ->
     return body
 
 
+def api_get(token: str, url: str, what: str, limit: int) -> bytes:
+    """A read of the GitHub API with a user's token. `url` starts with the configured API host."""
+    request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json"})  # noqa: S310
+    return _open(request, what, token, limit)
+
+
 def _get(repository: Repository, suffix: str, accept: str, limit: int) -> bytes:
     request = urllib.request.Request(  # noqa: S310 - config.py only accepts http(s) URLs
         f"{repository.api_url}/repos/{repository.repo}/{suffix}", headers={"Accept": accept}

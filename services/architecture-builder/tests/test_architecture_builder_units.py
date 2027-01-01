@@ -15,6 +15,7 @@ from unittest import mock
 
 import helpers  # noqa: F401
 from architecture_builder.auth import Sessions
+from architecture_builder.browse import list_branches, list_repositories
 from architecture_builder.catalog import Snapshot, build_catalog
 from architecture_builder.config import (
     ConfigError,
@@ -215,6 +216,25 @@ class CatalogTests(unittest.TestCase):
         json.dumps(catalog.data, ensure_ascii=False).encode()
         self.assertIn("ok", [u["name"] for u in catalog.data["units"]])
         self.assertNotIn("a:b", catalog.data["kinds"])
+
+
+class BrowseTests(unittest.TestCase):
+    def test_follows_pages(self) -> None:
+        pages = [[{"name": f"b{i}"} for i in range(100)], [{"name": "last"}]]
+        with mock.patch("architecture_builder.browse.api_get") as api_get:
+            api_get.side_effect = [json.dumps(page).encode() for page in pages]
+            branches = list_branches(Repository("a", "o/r", ""))
+        self.assertEqual((len(branches), branches[-1]), (101, "last"))
+
+    def test_other_tokens_get_the_repositories_of_their_user(self) -> None:
+        def answer(token: str, url: str, what: str, limit: int) -> bytes:
+            if "installations" in url:
+                raise GitHubError("refused", 403)
+            return b'[{"full_name": "o/r", "default_branch": "main"}]'
+
+        with mock.patch("architecture_builder.browse.api_get", answer):
+            found = list_repositories(SETTINGS, "t")
+        self.assertEqual(found, [{"repo": "o/r", "default_branch": "main", "private": False}])
 
 
 class LimitTests(unittest.TestCase):

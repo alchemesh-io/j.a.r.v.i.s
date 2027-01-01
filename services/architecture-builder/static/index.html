@@ -207,17 +207,38 @@
 <a class="gh-signin" id="gh-signin" href="auth/login" hidden>Sign in with GitHub</a>
 </div>
 <dialog class="gh-dialog" id="gh-dialog" aria-label="Repositories">
+<section id="gh-view-list">
 <h2>Repositories</h2>
-<p>Work units are read from these repositories with your GitHub account. This list is kept in this browser only.</p>
-<form id="gh-form">
-<div id="gh-rows"></div>
+<p class="gh-muted">Work units are read from these repositories with your GitHub account. This list is kept in this browser only.</p>
+<ul class="gh-cards" id="gh-cards"></ul>
 <div class="gh-actions">
 <button type="button" id="gh-add">Add a repository</button>
 <span class="gh-spacer"></span>
 <button type="button" id="gh-cancel">Cancel</button>
-<button type="submit" class="gh-primary">Save and reload</button>
+<button type="button" class="gh-primary" id="gh-save">Save and reload</button>
 </div>
-</form>
+</section>
+<section id="gh-view-pick" hidden>
+<h2>Choose a repository</h2>
+<input type="search" class="gh-input" id="gh-repo-q" placeholder="Search your repositories, or type owner/name" autocomplete="off" aria-label="Search repositories">
+<ul class="gh-list" id="gh-repo-list"></ul>
+<p class="gh-muted" id="gh-repo-note" aria-live="polite"></p>
+<div class="gh-actions"><button type="button" class="gh-back">Back</button></div>
+</section>
+<section id="gh-view-setup" hidden>
+<h2 id="gh-setup-title"></h2>
+<label class="gh-label" for="gh-branch">Branch</label>
+<select class="gh-input" id="gh-branch"></select>
+<label class="gh-label" for="gh-folder-q">Work-units folder</label>
+<input type="search" class="gh-input" id="gh-folder-q" placeholder="Filter folders" autocomplete="off">
+<ul class="gh-list" id="gh-folder-list"></ul>
+<p class="gh-muted" id="gh-setup-note" aria-live="polite"></p>
+<div class="gh-actions">
+<button type="button" class="gh-back">Back</button>
+<span class="gh-spacer"></span>
+<button type="button" class="gh-primary" id="gh-use" disabled>Use this folder</button>
+</div>
+</section>
 </dialog>
 <script src="static/boot.js"></script>
 </body>

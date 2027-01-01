@@ -39,10 +39,11 @@ Without Docker (Python 3.12+, no dependency):
 
 ## Repositories
 
-Each user declares up to 10 in the **Repositories** dialog: a name (lowercase kebab-case), `owner/name`,
-the work-units folder, and optionally a branch, tag or commit. The list is kept in that browser's
-local storage, per account; the server receives it to load the units and does not store it. Units are read when the
-page loads. A repository that fails is shown with its error; the others load.
+The **Repositories** dialog lists the repositories the GitHub App is installed on and the user can
+read, with a search (a public repository can also be typed as `owner/name`), then their branches and
+the folders holding markdown, `work-units` ones first. Up to 10 repositories. The list is kept in that
+browser's local storage, per account; the server receives it to load the units and does not store it.
+Units are read when the page loads. A repository that fails is shown with its error; the others load.
 
 ## Work units
 
@@ -59,6 +60,7 @@ if it has a `type`, one meaning "work unit"). `index.md`, `log.md` and `README.m
 ## Endpoints
 
 `/` editor · `/auth/login`, `/auth/callback`, `/auth/logout` · `/api/me` · `POST /api/catalog` ·
+`/api/repos`, `/api/branches`, `/api/folders` (the picker) ·
 `/healthz`.
 
 ## Security
