@@ -2,5 +2,9 @@
 # file<TAB>source<TAB>licence of the icon set. Logos are trademarks of their owners; they are used here only to identify the technology.
 # Fetched from https://api.iconify.design/<set>/<icon>.svg
 claude.svg	coolicons:claude	MIT (krystonschwarze/coolicons)
+funes.png	provided by the team	Funes brand character, used only to identify the technology
+gbrain.png	provided by the team	GBrain brand mark, used only to identify the technology
 github.svg	logos:github-icon	CC0-1.0 (gilbarbara/logos)
 litellm.svg	selfhst:litellm	CC-BY-4.0 (selfh.st/icons)
+solo-io.png	provided by the team	solo.io brand mark, used only to identify the technology
+utopia.png	provided by the team	Utopia brand mark, used only to identify the technology

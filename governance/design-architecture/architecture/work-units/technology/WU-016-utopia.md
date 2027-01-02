@@ -10,6 +10,7 @@ status: draft
 owner: "team:jarvis-platform"
 repo_path: "libs/utopia"
 runtime_tier: backend
+logo: "/governance/design-architecture/architecture/work-units/logos/utopia.png"
 depends_on: []
 governed_by: []
 ---
