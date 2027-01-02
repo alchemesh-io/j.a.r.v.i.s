@@ -205,10 +205,21 @@
     let data = await response.json(), problem = "";
     if (!response.ok) { problem = data.error || "The repository list was refused"; data = { units: [], kinds: [], colors: {}, sources: [] }; }
     byId("bb-data").textContent = JSON.stringify(data);
+    diagrams = data.diagrams || [];                                   // before the editor: its first drawing may refer to one
+    // a block of the editor can refer to a repository diagram, by repository and path
+    window.bbRepoDiagrams = {
+      list: () => diagrams.map((d) => ({ repo: d.repo, path: d.path, name: d.name })),
+      load: async (repo, path) => {
+        const found = diagrams.find((d) => d.repo === repo && d.path === path);
+        if (!found) throw new Error("not in the loaded repositories");
+        const file = await ask(found.url);
+        const inner = Object.entries(file).find(([key]) => key.endsWith("ArchitectureBuilder"));
+        return Array.isArray(file.nodes) ? file : inner && inner[1];
+      },
+    };
     await script("static/icons.js");
     await script("static/builder.js");
     gate.hidden = true;
-    diagrams = data.diagrams || [];
     byId("gh-open-diagrams").onclick = () => { byId("gh-diagram-q").value = ""; listDiagrams(); byId("gh-diagrams").showModal(); byId("gh-diagram-q").focus(); };
     byId("gh-repos").onclick = () => openRepositories(data.sources);
     byId("gh-logout").title = `Signed in as ${login}`;

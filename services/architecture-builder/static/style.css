@@ -750,6 +750,11 @@ body { overflow: hidden; }
 #gh-token-form { display: flex; flex-direction: column; align-items: center; gap: .5rem; width: 100%; }
 #gh-token-form .gh-muted { margin: 0; }
 
+/* a diagram inside a block, and the eye that shows it */
+.bb-embed-g, .bb-embed-g * { pointer-events: none !important; }
+.bb-eye { cursor: pointer; }
+.bb-eye:hover rect { stroke: var(--accent); }
+
 /* block colours */
 .bb-app .bb-swatches { display: grid; grid-template-columns: repeat(7, 1fr); gap: .3rem; }
 .bb-app .bb-sw { width: 100%; height: 1.35rem; border: 1px solid rgba(128, 128, 128, .6); }

@@ -78,7 +78,7 @@
     delete l.group; delete l.step;
     return l;
   }
-  const alignOf = (n) => ({ h: n.align || (n.type === "rect" ? "center" : "left"), v: n.valign || (n.type === "text" || n.type === "frame" ? "top" : "middle") });
+  const alignOf = (n) => (n.open && n.embed ? { h: "left", v: "top" } : { h: n.align || (n.type === "rect" ? "center" : "left"), v: n.valign || (n.type === "text" || n.type === "frame" ? "top" : "middle") });
   const human = (f) => f.replace(/Refs?$/, "").replace(/([A-Z])/g, " $1").toLowerCase().trim();
 
   // ---------------------------------------------------------------- state
@@ -721,7 +721,7 @@
              `<marker id="${markerId("dot", c)}" ${o} refX="5" refY="5"><circle cx="5" cy="5" r="3.6" fill="${c}"/></marker>`;
     }).join("") + "</defs>";
   }
-  const linkColors = () => [...new Set(["#495057", ...LINK_COLORS, ...doc.links.map((l) => l.color).filter(Boolean)])];
+  const linkColors = () => [...new Set(["#495057", ...LINK_COLORS, ...allLinks(doc.links, doc.nodes).map((l) => l.color).filter(Boolean)])];
   const markers = () => markerDefs(linkColors());
 
   // the preview of a link while it is drawn or reconnected: the very path the link will get, in its own style (an end that follows the pointer is a tiny ghost block)
@@ -783,18 +783,116 @@
       dots.map(([x, y]) => `<circle class="bb-conn" data-conn="${n.id}" cx="${x}" cy="${y}" r="${5.5 / k}"/>`).join("") + "</g>";
   }
 
+  // ---------------------------------------------------------------- a diagram inside a block
+  // node.embed = { from: "local" | "repo", name, repo, path } refers to another diagram, read each time it is drawn, so its changes show.
+  // "local" is an open tab or a diagram saved in this browser, by name; "repo" is a file of a repository. node.open shows it (the eye).
+  const EMBED_HEAD = 56, EMBED_PAD = 10, EMBED_DEPTH = 3, EMBED_KINDS = new Set(["unit", "rect", "custom"]);
+  let embedDepth = 0, embedSeen = new Map();                                        // embedSeen: the local diagrams read during one drawing
+  const embedRead = new Map(), embedLoading = new Map();                            // the repository diagrams: read once per visit of the page
+  const embedKey = (e) => `${e.repo}\n${e.path}`;
+  function normalizeDiagram(d) {                                                    // a referenced diagram, made safe to draw
+    const c = d && clean(JSON.parse(JSON.stringify(d)));
+    if (!c || !Array.isArray(c.nodes)) return null;
+    const nodes = c.nodes.filter((n) => n && n.id && [n.x, n.y, n.w, n.h].every(Number.isFinite));
+    nodes.forEach((n) => { delete n.g; delete n.hidden; delete n.locked; });
+    const ids = new Set(nodes.map((n) => n.id));
+    const links = (c.links || []).filter((l) => l && ids.has(l.from) && ids.has(l.to)).map(normalizeLink).map((l) => { delete l.wf; return l; });
+    return nodes.length ? { nodes, links } : null;
+  }
+  const rawLocal = (name) => { const tab = tabs.find((x) => x.doc && x.doc.name === name); return tab ? tab.doc : (library()[name] || {}).doc; };
+  function loadEmbed(e) {                                                           // a repository diagram: fetched once, the canvas is drawn again when it arrives
+    const key = embedKey(e);
+    if (!embedLoading.has(key)) {
+      const source = window.bbRepoDiagrams;
+      embedLoading.set(key, Promise.resolve().then(() => source.load(e.repo, e.path)).then(normalizeDiagram).catch(() => null).then((d) => { embedRead.set(key, d); render(); }));
+    }
+    return embedLoading.get(key);
+  }
+  // the diagram a block refers to: { nodes, links }, null when it cannot be found, undefined while it loads
+  function target(e) {
+    if (e.from === "repo") { if (!embedRead.has(embedKey(e))) loadEmbed(e); return embedRead.get(embedKey(e)); }
+    if (!embedSeen.has(e.name)) embedSeen.set(e.name, normalizeDiagram(rawLocal(e.name)));
+    return embedSeen.get(e.name);
+  }
+  const isOpen = (n) => !!(n.open && n.embed && embedDepth < EMBED_DEPTH);
+  function contentBox(d) {                                                          // the blocks and the bend points of the links
+    const pts = d.nodes.flatMap((n) => [[n.x, n.y], [n.x + n.w, n.y + n.h]]).concat(d.links.flatMap((l) => {                                        // a label sits on its link: leave it room
+      const half = l.label ? l.label.length * 3.6 + 8 : 0;
+      return [...(l.via || []), ...(l.route || [])].flatMap((q) => [[q.x - half, q.y], [q.x + half, q.y]]);
+    }));
+    const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+    return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  }
+  // draws the diagram of `n` as if it were the current one: returns where it goes in the block, and how to go back
+  function enterEmbed(n, d) {
+    const b = contentBox(d), bw = Math.max(1, b.x1 - b.x0), bh = Math.max(1, b.y1 - b.y0);
+    const w = n.w - 2 * EMBED_PAD, h = Math.max(1, n.h - EMBED_HEAD - EMBED_PAD), k = Math.max(0.05, Math.min(w / bw, h / bh, 1));
+    const tx = n.x + EMBED_PAD + (w - bw * k) / 2 - b.x0 * k, ty = n.y + EMBED_HEAD - b.y0 * k;
+    const kept = { doc, sel, selLink, wfilter, pinfo, fset, stepFrom, steps, badgeLayer }, v = doc.view;
+    const own = (id) => n.id + "~" + id;                                             // unique ids: a diagram may be drawn in several blocks
+    doc = { ...blank(kept.doc.name), view: { x: v.x + tx * v.k, y: v.y + ty * v.k, k: v.k * k },
+            nodes: d.nodes.map((c) => ({ ...c, id: own(c.id) })), links: d.links.map((l) => ({ ...l, id: own(l.id), from: own(l.from), to: own(l.to) })) };
+    sel = new Set(); selLink = null; wfilter = ""; pinfo = null; fset = null; stepFrom = null; steps = new Map(); badgeLayer = []; embedDepth++;
+    return { tx, ty, k, transform: `translate(${tx} ${ty}) scale(${k})`, leave: () => { embedDepth--; ({ doc, sel, selLink, wfilter, pinfo, fset, stepFrom, steps, badgeLayer } = kept); } };
+  }
+  function embedSvg(n) {                                                            // read only: clicks go to the block that holds it
+    if (!isOpen(n) || hiddenNode(n)) return "";
+    const d = target(n.embed);
+    if (!d) {
+      const why = d === undefined ? "Loading the diagram…" : `Diagram not found: ${n.embed.name}`;
+      return `<g class="bb-embed-g"><text x="${n.x + n.w / 2}" y="${n.y + Math.min(n.h - 8, EMBED_HEAD + 14)}" text-anchor="middle" font-size="12" fill="#868e96">${esc(why)}</text></g>`;
+    }
+    const at = enterEmbed(n, d);
+    try {
+      const first = doc.nodes.findIndex((c) => c.type !== "frame"), cut = first < 0 ? doc.nodes.length : first;
+      const inner = doc.nodes.slice(0, cut).map(drawnSvg).join("") + doc.links.filter((l) => l.z === "back").map(linkSvg).join("") +
+        doc.nodes.slice(cut).map(drawnSvg).join("") + doc.links.filter((l) => l.z !== "back").map(linkSvg).join("") + badgeLayer.join("");
+      return `<g class="bb-embed-g" transform="${at.transform}">${inner.replace(/class="bb-node /g, 'class="bb-sub-node ').replace(/class="bb-link(-badges)?(?=[ "])/g, 'class="bb-sub-link$1').replace(/ data-(link|twist)="[^"]*"/g, "")}</g>`;
+    } finally { at.leave(); }
+  }
+  const eyeSvg = (n) => {
+    if (!n.embed || !EMBED_KINDS.has(n.type) || embedDepth || n.id === "ghost") return "";
+    const label = n.open ? "Show the block only" : `Show the diagram: ${n.embed.name || "Untitled"}`, x = n.x + n.w - 32, y = n.y + 7;
+    return `<g class="bb-eye" data-eye="${n.id}" role="button" aria-label="${esc(label)}" aria-pressed="${!!n.open}"><title>${esc(label)}</title>` +
+      `<rect x="${x}" y="${y}" width="25" height="22" rx="5" fill="#ffffff" stroke="#868e96" stroke-width="1.2"/>` +
+      `<svg x="${x + 4.5}" y="${y + 3}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#343a40" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[n.open ? "eye" : "eye-off"] || ""}</svg></g>`;
+  };
+  function setOpen(n, on) {                                                         // the block keeps a size for each state
+    if (!n || !n.embed || !!n.open === !!on) return;
+    if (on) {
+      const d = target(n.embed), b = d && contentBox(d);
+      n.closedW = n.w; n.closedH = n.h; n.open = true;
+      n.w = n.openW || (b ? Math.min(2400, Math.max(n.w, Math.ceil(b.x1 - b.x0) + 2 * EMBED_PAD)) : n.w);
+      n.h = n.openH || (b ? Math.min(1800, Math.max(n.h, Math.ceil(b.y1 - b.y0) + EMBED_HEAD + EMBED_PAD)) : n.h);
+    } else {
+      n.openW = n.w; n.openH = n.h; n.w = n.closedW || n.w; n.h = n.closedH || n.h; delete n.open;
+    }
+  }
+  // every block and link, those of the shown diagrams too: for the patterns, the arrow heads and the logos of a picture
+  const allBlocks = (nodes, depth = 0) => nodes.flatMap((n) => [n, ...(n.open && n.embed && depth < EMBED_DEPTH && target(n.embed) ? allBlocks(target(n.embed).nodes, depth + 1) : [])]);
+  const allLinks = (links, nodes, depth = 0) => links.concat(nodes.flatMap((n) => (n.open && n.embed && depth < EMBED_DEPTH && target(n.embed) ? allLinks(target(n.embed).links, target(n.embed).nodes, depth + 1) : [])));
+  async function settleEmbeds(nodes, depth = 0) {                                   // before a picture is made: wait for the diagrams it shows
+    for (const n of nodes) {
+      if (!n.open || !n.embed || depth >= EMBED_DEPTH) continue;
+      if (n.embed.from === "repo" && !embedRead.has(embedKey(n.embed))) await loadEmbed(n.embed);
+      const d = target(n.embed); if (d) await settleEmbeds(d.nodes, depth + 1);
+    }
+  }
+  function drawnSvg(n) { return nodeSvg(n) + embedSvg(n) + eyeSvg(n); }
+
   function render() {
+    if (!embedDepth) embedSeen = new Map();
     const v = doc.view;
     steps = stepMap(); pinfo = playInfo(); badgeLayer = [];
     if (wfilter && !groupById(wfilter)) wfilter = "";
     fset = wfilter ? withGroupMates(new Set(doc.links.filter((l) => wfOf(l, wfilter)).flatMap((l) => [l.from, l.to]))) : null;
     const firstBlock = doc.nodes.findIndex((n) => n.type !== "frame");                 // frames drawn before the first block are the background; the links go just above them
-    svg.innerHTML = markers() + patternDefs(doc.nodes) +
+    svg.innerHTML = markers() + patternDefs(allBlocks(doc.nodes)) +
       `<rect class="bb-bg" x="-100000" y="-100000" width="200000" height="200000" data-bg="1"/>` +
       `<g id="bb-world" transform="translate(${v.x} ${v.y}) scale(${v.k})">` +
-      doc.nodes.slice(0, firstBlock < 0 ? doc.nodes.length : firstBlock).map(nodeSvg).join("") +
+      doc.nodes.slice(0, firstBlock < 0 ? doc.nodes.length : firstBlock).map(drawnSvg).join("") +
       doc.links.filter((l) => l.z === "back").map(linkSvg).join("") +
-      (firstBlock < 0 ? "" : doc.nodes.slice(firstBlock).map(nodeSvg).join("")) +
+      (firstBlock < 0 ? "" : doc.nodes.slice(firstBlock).map(drawnSvg).join("")) +
       doc.links.filter((l) => l.z !== "back").map(linkSvg).join("") +
       badgeLayer.join("") + handlesSvg() + `<g id="bb-overlay"></g></g>`;
     svg.classList.toggle("bb-grid", grid);
@@ -957,6 +1055,8 @@
     svg.focus({ preventScroll: true });
     const t = ev.target, w = toWorld(ev);
     const twist = t.closest && t.closest("[data-twist]"), ftEl = t.closest && t.closest("[data-ftoggle]");
+    const eye = t.closest && t.closest("[data-eye]");
+    if (eye) { const en = nodeById(eye.dataset.eye); pushHistory(); setOpen(en, !en.open); changed(); render(); renderInspector(); ev.preventDefault(); return; }
     if (twist) { const tn = nodeById(twist.dataset.twist); pushHistory(); setCompact(tn, !tn.compact); changed(); render(); renderInspector(); ev.preventDefault(); return; }
     const handle = t.closest("[data-handle]"), conn = t.closest("[data-conn]"), nodeEl = t.closest("[data-id]"), linkEl = t.closest("[data-link]");
     try { svg.setPointerCapture(ev.pointerId); } catch { /* synthetic or ended pointer */ }
@@ -1552,7 +1652,7 @@
               (n.type === "rect" ? `<div class="bb-f"><span>Shape</span><div class="bb-shapegrid">${shapeButtons(n.shape || "rect", "data-shape")}</div></div>` : "") +
               field("Font size", `<input type="number" data-nf="size" min="8" max="64" value="${n.size || (n.type === "text" ? 16 : 15)}">`);
     }
-    html += colorHtml([n]) + opacityHtml([n]) + bgStyleHtml([n]);
+    html += embedHtml(n) + colorHtml([n]) + opacityHtml([n]) + bgStyleHtml([n]);
     if (n.type !== "image") html += alignHtml([n]);
     html += `<div class="bb-dims">${["x", "y", "w", "h"].map((k) => field(k === "w" ? "Width" : k === "h" ? "Height" : k.toUpperCase(), `<input type="number" data-nf="${k}" value="${Math.round(n[k])}" step="10">`)).join("")}</div>` +
             orderHtml() + groupHtml() +
@@ -1568,6 +1668,45 @@
       (mine.length ? '<small class="bb-sub">A relation can be in several workflows, with its own step in each. The same number as another relation puts them in the same step.</small>' : "");
   }
   const clipRow = () => `<div class="bb-row"><button type="button" data-clip="copy" title="Copy (Ctrl/⌘ C)">Copy</button><button type="button" data-clip="cut" title="Cut (Ctrl/⌘ X)">Cut</button><button type="button" data-clip="paste" title="Paste (Ctrl/⌘ V)">Paste</button></div>`;
+  // what a block can refer to: the other diagrams of this browser (open or saved) and those of the repositories
+  function embedSources() {
+    const local = [...new Set([...tabs.filter((x) => x.id !== activeTab).map((x) => x.doc.name), ...Object.keys(library())])].filter((name) => name && name !== doc.name);
+    const repo = window.bbRepoDiagrams ? window.bbRepoDiagrams.list() : [];
+    return [["In this browser", local.map((name) => [{ from: "local", name }, name])],
+            ["Repositories", repo.map((d) => [{ from: "repo", repo: d.repo, path: d.path, name: d.name }, `${d.name} (${d.repo})`])]].filter(([, list]) => list.length);
+  }
+  let embedChoices = [];
+  function embedHtml(n) {
+    if (!EMBED_KINDS.has(n.type)) return "";
+    embedChoices = [];
+    const groups = embedSources().map(([label, list]) => `<optgroup label="${label}">${list.map(([ref, name]) => `<option value="${embedChoices.push(ref) - 1}">${esc(name)}</option>`).join("")}</optgroup>`).join("");
+    const pick = `<select data-embed aria-label="Diagram to show in the block"${groups ? "" : " disabled"}><option value="">${n.embed ? "Refer to another…" : groups ? "Choose a diagram…" : "No other diagram yet"}</option>${groups}</select>`;
+    return `<div class="bb-f"><span>Diagram inside the block</span>` + (n.embed
+      ? `<b>${esc(n.embed.name || "Untitled")}</b><p class="bb-sub">${n.embed.from === "repo" ? esc(`${n.embed.repo} · ${n.embed.path}`) : "A diagram of this browser"}</p>` +
+        `<label class="bb-check"><input type="checkbox" data-embedopen${n.open ? " checked" : ""}> Show it (the eye on the block)</label>` +
+        `<div class="bb-row"><button type="button" data-embedtab>Open in a tab</button><button type="button" data-embedrm>Remove</button></div>` : "") + pick + "</div>";
+  }
+  async function attachDiagram(n, ref) {
+    if (ref.from === "repo") { embedRead.delete(embedKey(ref)); embedLoading.delete(embedKey(ref)); await loadEmbed(ref); }
+    embedSeen = new Map();
+    if (!target(ref)) { flash("That diagram has no block to show"); renderInspector(); return; }
+    if (!nodeById(n.id)) return;                                                    // the block was removed while the file was read
+    pushHistory(); setOpen(n, false); delete n.openW; delete n.openH; n.embed = { ...ref }; setOpen(n, true); changed(); renderInspector();
+  }
+  function openReferenced(e) {                                                      // the diagram itself, to edit it: its changes show in the blocks that refer to it
+    const tab = tabs.find((x) => x.doc && x.doc.name === e.name);
+    if (tab) { switchTab(tab.id); return; }
+    const saved = e.from === "local" ? (library()[e.name] || {}).doc : target(e);
+    if (!saved) { flash("That diagram cannot be found"); return; }
+    addTab({ ...blank(e.name), ...JSON.parse(JSON.stringify(saved)), name: e.name, view: undefined }); autosaveNow();
+  }
+  inspector.addEventListener("change", (ev) => {
+    const t = ev.target, n = sel.size === 1 ? nodeById([...sel][0]) : null;
+    if (!n || !t.dataset) return;
+    if (t.dataset.embed !== undefined && t.value !== "") attachDiagram(n, embedChoices[Number(t.value)]);
+    else if (t.dataset.embedopen !== undefined) { pushHistory(); setOpen(n, t.checked); changed(); renderInspector(); }
+  });
+
   function orderHtml() {
     const B = [["front", "Bring to front (Ctrl/⌘ Shift ])", "bring-to-front"], ["forward", "Bring forward (Ctrl/⌘ ])", "arrow-up"],
                ["backward", "Send backward (Ctrl/⌘ [)", "arrow-down"], ["back", "Send to back (Ctrl/⌘ Shift [)", "send-to-back"]];
@@ -1646,6 +1785,8 @@
     if (b.dataset.bg) { setColor("bg", b.dataset.bg); return; }
     if (b.dataset.border) { setColor("border", b.dataset.border); return; }
     if (b.dataset.creset) { setColor(b.dataset.creset, ""); return; }
+    if (b.dataset.embedrm !== undefined && n) { pushHistory(); setOpen(n, false); delete n.embed; delete n.openW; delete n.openH; delete n.closedW; delete n.closedH; changed(); renderInspector(); return; }
+    if (b.dataset.embedtab !== undefined && n && n.embed) { openReferenced(n.embed); return; }
     if (b.dataset.lcolor && selLink) { pushHistory(); const l = doc.links.find((x) => x.id === selLink); l.color = b.dataset.lcolor; rememberLinkStyle(l); changed(); return; }
     if (b.dataset.lstyle && selLink) { pushHistory(); const l = doc.links.find((x) => x.id === selLink); l[b.dataset.lstyle] = b.dataset.lstyle === "width" ? parseFloat(b.dataset.v) : b.dataset.v; rememberLinkStyle(l); changed(); return; }
     if (b.dataset.clip) { clipButton(b.dataset.clip); return; }
@@ -2831,6 +2972,10 @@
   }
 
   async function toExcalidraw() {
+    if (!embedDepth) {                                                               // read everything first: a referenced diagram stands in for the current one while it is drawn
+      await settleEmbeds(shownNodes());
+      await Promise.all(allBlocks(shownNodes()).filter((x) => x.type === "unit").map((x) => logoData((unitOf(x) || {}).logo)));
+    }
     steps = stepMap();
     const els = [], files = {}, now = Date.now(), seedOf = () => Math.floor(Math.random() * 2 ** 31);
     let n = 0;
@@ -2957,19 +3102,39 @@
       if (best) e.frameId = best.fe.id;
     });
     els.push(...frameEls.map((o) => o.fe));                                              // a frame comes after what it contains
+    // the diagrams of the open blocks, drawn on their own and then scaled into their block
+    for (const holder of shownNodes().filter(isOpen)) {
+      const d = target(holder.embed); if (!d) continue;
+      const at = enterEmbed(holder, d);
+      let part;
+      try { part = await toExcalidraw(); } finally { at.leave(); }
+      const group = uid();
+      part.elements.forEach((e) => {
+        e.x = at.tx + e.x * at.k; e.y = at.ty + e.y * at.k; e.width *= at.k; e.height *= at.k;
+        if (e.points) e.points = e.points.map(([x, y]) => [x * at.k, y * at.k]);
+        if (e.fontSize) e.fontSize *= at.k;
+        e.strokeWidth = Math.max(0.5, e.strokeWidth * at.k);
+        e.index = fracIndex(n++); e.groupIds = [...(e.groupIds || []), group];
+        els.push(e);
+      });
+      Object.assign(files, part.files);
+    }
     return { type: "excalidraw", version: 2, source: location.origin + location.pathname, elements: els,
              appState: { gridSize: 20, gridStep: 5, gridModeEnabled: false, viewBackgroundColor: "#fbfbfd" }, files, jarvisArchitectureBuilder: doc };
   }
 
   // ---------------------------------------------------------------- SVG export (static: no foreignObject, so it opens anywhere)
   async function toSvg() {
+    await settleEmbeds(shownNodes());
     steps = stepMap();
+    const everyBlock = allBlocks(shownNodes());
     const b = bbox() || { x0: 0, y0: 0, x1: 200, y1: 100 }, m = 30, W = b.x1 - b.x0 + 2 * m, H = b.y1 - b.y0 + 2 * m;
     const anchorOf = { left: "start", center: "middle", right: "end" };
     const lines = (t, x, y, fs, anchor, color, weight = 400, lh = 1.25) => t.split("\n").map((s_, i) => `<text x="${x}" y="${y + i * fs * lh}" font-size="${fs}" font-weight="${weight}" text-anchor="${anchor}" fill="${color}">${esc(s_)}</text>`).join("");
-    const units = shownNodes().filter((n) => n.type === "unit");
+    const units = everyBlock.filter((n) => n.type === "unit");
     const logos = new Map(await Promise.all([...new Set(units.map((x) => (unitOf(x) || {}).logo).filter(Boolean))].map(async (u) => [u, await logoData(u)])));
-    let out = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b.x0 - m} ${b.y0 - m} ${W} ${H}" width="${W}" height="${H}" font-family="${esc(getComputedStyle(document.body).fontFamily)}"><rect x="${b.x0 - m}" y="${b.y0 - m}" width="${W}" height="${H}" fill="#fbfbfd"/>` + markerDefs(linkColors()) + patternDefs(doc.nodes);
+    let out = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b.x0 - m} ${b.y0 - m} ${W} ${H}" width="${W}" height="${H}" font-family="${esc(getComputedStyle(document.body).fontFamily)}"><rect x="${b.x0 - m}" y="${b.y0 - m}" width="${W}" height="${H}" fill="#fbfbfd"/>` + markerDefs(linkColors()) + patternDefs(allBlocks(doc.nodes));
+    const body = () => {
     shownNodes().filter((n) => n.type === "frame").forEach((f) => {
       const fa = alignOf(f), tx = fa.h === "left" ? f.x + 14 : fa.h === "right" ? f.x + f.w - 14 : f.x + f.w / 2, ty = fa.v === "top" ? f.y + 24 : fa.v === "bottom" ? f.y + f.h - 14 : f.y + f.h / 2 + 5;
       out += `<rect x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" rx="14" fill="${fillPaint(f, f.stroke || "#868e96", frameFill(f) === "transparent" ? "none" : frameFill(f))}" fill-opacity="${fillOp(f)}" stroke="${f.stroke || "#868e96"}" stroke-width="2" stroke-dasharray="8 6"/>` + lines(f.label || "Frame", tx, ty, 16, anchorOf[fa.h], "#495057", 600);
@@ -2982,7 +3147,13 @@
       if (l.label) out += `<rect x="${mx - l.label.length * 3.6 - 6}" y="${my - 11}" width="${l.label.length * 7.2 + 12}" height="22" rx="6" fill="#fbfbfd"/>` + lines(l.label, mx, my + 4, 13, "middle", "#343a40");
     };
     doc.links.filter((l) => l.z === "back").forEach(drawLink);
-    shownNodes().filter((n) => n.type !== "frame").forEach((n) => {
+    const nested = (n) => {                                                          // the diagram a block shows, scaled into it
+      const d = isOpen(n) && target(n.embed); if (!d) return;
+      const at = enterEmbed(n, d);
+      try { out += `<g transform="${at.transform}">`; body(); out += "</g>"; } finally { at.leave(); }
+    };
+    shownNodes().filter((n) => n.type !== "frame").forEach((n) => { drawBlock(n); nested(n); });
+    function drawBlock(n) {
       if (n.type === "image") { out += `<image x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" href="${esc(n.src)}" preserveAspectRatio="none"/>`; return; }
       if (n.type === "text") {
         const DT = domNode(n.id); if (DT && DT.blocks.length) { out += domSvg(DT); return; }
@@ -3008,12 +3179,14 @@
         const R = rawLayout(n), ax = R.textAlign === "left" ? R.x : R.textAlign === "right" ? R.x + R.t.width : R.x + R.t.width / 2;
         out += lines(R.label, ax, R.y + R.fs, R.fs, anchorOf[R.textAlign], "#1e1e1e");
       }
-    });
+    }
         doc.links.filter((l) => l.z !== "back").forEach(drawLink);
     doc.links.forEach((l) => {                                                      // the step badges come last: nothing hides them
       if (wfilter && !wfOf(l, wfilter) || !linkShown(l)) return;
       const g = linkGeom(l), bl = badgeList(l); if (g && bl.length) out += badgeSvg(g, bl, l, false);
     });
+    };
+    body();
     return out + "</svg>";
   }
 

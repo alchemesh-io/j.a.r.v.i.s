@@ -61,6 +61,14 @@ chosen repositories are listed under **Diagrams**, searchable by name, block lab
 or repository. Opening one puts a copy in a new tab; nothing is written back. Per file 1 MB; in all
 200 diagrams and 4 MB.
 
+A block (work unit, raw or custom) can show another diagram inside it: select the block and choose
+one under **Diagram inside the block**. It is a reference, not a copy: it is read each time it is
+drawn, so changes to that diagram show in every block that refers to it. The eye on the block shows
+the whole diagram or the block alone. A diagram of the browser (open tab or saved) is referred to by
+its name, so renaming it breaks the link, and it exists only in that browser; a repository diagram is
+referred to by repository and path, so others who can read it see it too. Exports include what is
+shown.
+
 ## Work units
 
 A work unit is a markdown file, at any depth under `path`, with a `kind` in its front matter (and,
