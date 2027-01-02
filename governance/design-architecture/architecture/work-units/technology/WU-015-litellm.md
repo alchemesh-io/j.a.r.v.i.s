@@ -10,6 +10,7 @@ status: draft
 owner: "team:jarvis-platform"
 repo_path: "libs/litellm"
 runtime_tier: backend
+logo: "/governance/design-architecture/architecture/work-units/logos/litellm.svg"
 depends_on: []
 governed_by: []
 ---

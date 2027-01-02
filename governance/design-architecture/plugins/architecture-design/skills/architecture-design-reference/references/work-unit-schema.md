@@ -29,12 +29,17 @@ status: draft                 # draft | active | deprecated
 owner: "team:<slug>"
 repo_path: "bridges/pycrawler"
 runtime_tier: edge            # edge | control-plane | backend | client
+logo: "/governance/design-architecture/architecture/work-units/logos/x.svg"  # technology only: an image under logos/
 depends_on: []                # Optional list of WU-XXX IDs
 core_technology: WU-019       # Optional single WU-XXX ID of kind `technology`
 secondary_technologies: []    # Optional list of WU-XXX IDs of kind `technology`
 governed_by: [AR-001, DR-001] # Optional list of AR/DR/ADR/DDR/AREF/DREF IDs
 ---
 ```
+
+## Logos
+
+A `technology` may declare a `logo`: an image under `work-units/logos/` (`.svg`, `.png`, `.jpg`, `.jpeg` or `.webp`), written from the repository root. `check` fails if the file does not exist. Record where each logo comes from and its licence in `logos/SOURCES.txt`: prefer the owner's official brand asset or an open icon set (SVG Logos, Simple Icons CC0; selfh.st CC BY 4.0; Coolicons MIT). Logos are trademarks of their owners, used only to identify the technology.
 
 ## Validation
 

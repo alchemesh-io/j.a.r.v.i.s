@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2027-01-02
+* **Update**: `WU-015-litellm.md`, `WU-019-github.md` and `WU-021-claude.md` gained their logo.
 * **Creation**: Added `WU-015-litellm.md`.
 * **Creation**: Added `WU-016-utopia.md`.
 * **Creation**: Added `WU-017-gbrain.md`.

@@ -10,6 +10,7 @@ status: draft
 owner: "team:jarvis-platform"
 repo_path: "libs/claude"
 runtime_tier: backend
+logo: "/governance/design-architecture/architecture/work-units/logos/claude.svg"
 depends_on: []
 governed_by: []
 ---

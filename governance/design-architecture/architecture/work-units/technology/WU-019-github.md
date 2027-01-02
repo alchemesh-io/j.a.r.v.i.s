@@ -10,6 +10,7 @@ status: draft
 owner: "team:jarvis-platform"
 repo_path: "libs/github"
 runtime_tier: backend
+logo: "/governance/design-architecture/architecture/work-units/logos/github.svg"
 depends_on: []
 governed_by: []
 ---

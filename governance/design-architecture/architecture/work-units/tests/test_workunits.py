@@ -201,6 +201,47 @@ parent: WU-002
             errors = validate_work_units(root)
             self.assertTrue(any("non-edge" in e.lower() for e in errors), errors)
 
+    def test_technology_logo_must_exist_and_be_under_logos(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _scaffold_kinds(root)
+            (root / "logos").mkdir()
+            (root / "logos" / "x.svg").write_text("<svg/>", encoding="utf-8")
+            good = VALID_WU_001.replace("kind: service", "kind: technology").replace(
+                "runtime_tier: control-plane", "runtime_tier: backend"
+            )
+            _write_unit(
+                root / "technology",
+                "WU-001-a.md",
+                good.replace(
+                    "---\n\n## Summary",
+                    'logo: "/governance/design-architecture/architecture/work-units/logos/x.svg"\n---\n\n## Summary',
+                    1,
+                ),
+            )
+            _write_unit(
+                root / "technology",
+                "WU-002-b.md",
+                good.replace("id: WU-001", "id: WU-002").replace(
+                    "---\n\n## Summary",
+                    'logo: "/governance/design-architecture/architecture/work-units/logos/missing.svg"\n---\n\n## Summary',
+                    1,
+                ),
+            )
+            _write_unit(
+                root / "service",
+                "WU-003-c.md",
+                VALID_WU_001.replace("id: WU-001", "id: WU-003").replace(
+                    "---\n\n## Summary",
+                    'logo: "/governance/design-architecture/architecture/work-units/logos/x.svg"\n---\n\n## Summary',
+                    1,
+                ),
+            )
+            errors = validate_work_units(root)
+        self.assertTrue(any("does not exist" in e for e in errors), errors)
+        self.assertTrue(any("only `technology` work units" in e for e in errors), errors)
+        self.assertFalse(any("WU-001" in e for e in errors), errors)
+
     def test_validates_core_and_secondary_technologies(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
