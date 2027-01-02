@@ -26,6 +26,7 @@ tests/acceptance (protected)                              .claude/hooks/stop-che
 | `plugins/ai-sdlc-workflow/` | AI SDLC workflow skills: `plan`, `design`, `build`, `review-artifact` |
 | `plugins/dev-best-practices/` | Reusable development best-practice skills |
 | `plugins/local-dev/` | Local toolchain doctor and dev environment helpers |
+| `services/architecture-builder/` | Standalone work-unit diagram editor with its own image; GitHub sign-in, reads work units with each user's own access ([README](../services/architecture-builder/README.md)) |
 | `agentic-readiness/scanner/` | Vendored deterministic agent-readiness scanner |
 | `Makefile`, `make.ps1`, `pyproject.toml` | One entry point, strict tooling configuration and the dev toolchain |
 

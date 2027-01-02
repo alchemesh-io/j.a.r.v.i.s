@@ -44,6 +44,8 @@ ACTOR_RE = re.compile(r"^([a-z][a-z0-9_-]*:[A-Za-z0-9._-]+|[A-Za-z0-9._-]+/[A-Za
 OWNER_RE = re.compile(r"^team:[a-z0-9][a-z0-9-]*$")
 RFC3339_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$")
 GOVERNED_ID_RE = re.compile(r"^(AR|DR|ADR|DDR|AREF|DREF)-\d{3,}$")
+LOGO_FOLDER = "/governance/design-architecture/architecture/work-units/logos/"
+LOGO_EXTENSIONS = (".svg", ".png", ".jpg", ".jpeg", ".webp")
 
 
 @dataclass(frozen=True)
@@ -61,6 +63,7 @@ class WorkUnit:
     generated_at: str
     repo_path: str
     runtime_tier: RuntimeTier
+    logo: str = ""
     parent: str | None = None
     depends_on: tuple[str, ...] = field(default_factory=tuple)
     governed_by: tuple[str, ...] = field(default_factory=tuple)
@@ -189,6 +192,25 @@ def load_work_units(root: Path | None = None) -> tuple[list[WorkUnit], list[str]
                 )
                 parsed_tier = RuntimeTier.CONTROL_PLANE
 
+            raw_logo = fm.get("logo")
+            logo = ""
+            if raw_logo is not None and raw_logo != "":
+                if not isinstance(raw_logo, str):
+                    file_errors.append(f"{rel}: `logo` must be a string.")
+                elif parsed_kind != WorkUnitKind.TECHNOLOGY:
+                    file_errors.append(f"{rel}: only `technology` work units may declare a `logo`.")
+                elif not raw_logo.startswith(LOGO_FOLDER) or not raw_logo.lower().endswith(
+                    LOGO_EXTENSIONS
+                ):
+                    file_errors.append(
+                        f"{rel}: `logo` must be an image under `{LOGO_FOLDER}` "
+                        f"({', '.join(LOGO_EXTENSIONS)})."
+                    )
+                elif not (base / "logos" / raw_logo[len(LOGO_FOLDER) :]).is_file():
+                    file_errors.append(f"{rel}: `logo` file `{raw_logo}` does not exist.")
+                else:
+                    logo = raw_logo
+
             raw_parent = fm.get("parent")
             parent: str | None = None
             if raw_parent is not None and raw_parent != "":
@@ -241,6 +263,7 @@ def load_work_units(root: Path | None = None) -> tuple[list[WorkUnit], list[str]
                     generated_at=gen_at,
                     repo_path=str(repo_path),
                     runtime_tier=parsed_tier,
+                    logo=logo,
                     parent=parent,
                     depends_on=depends_on,
                     governed_by=governed_by,
@@ -251,7 +274,7 @@ def load_work_units(root: Path | None = None) -> tuple[list[WorkUnit], list[str]
             )
 
     # Reject stray non-reserved .md files directly under work-units/ and unexpected subdirs
-    allowed_dirs = {k.value for k in WorkUnitKind} | {"workunits", "tests", "__pycache__"}
+    allowed_dirs = {k.value for k in WorkUnitKind} | {"workunits", "tests", "logos", "__pycache__"}
     for child in sorted(base.iterdir()):
         if child.name.startswith("."):
             continue

@@ -8,3 +8,8 @@ Durable repository lessons, CI pitfalls, and operational surprises. Add a concis
 - **Stop hook non-empty stdout guardrail**: `.claude/hooks/stop-check.sh` always prints a non-empty line to stdout on exit `2` so stderr containing `"no such file"` is never misclassified as a missing hook script.
 - **`gh pr checks` vs `gh run list`**: Fine-grained tokens may lack `checks:read` GraphQL scope; prefer `gh run list` / `gh run watch` / `gh run view <run-id> --log-failed` to verify CI status.
 - **Windows `bash` resolution**: A bare `bash` on Windows can invoke System32's WSL launcher; `scripts/tasks.py` resolves Git for Windows' `bash.exe` explicitly.
+
+## Services
+
+- **`urllib` forwards `Authorization` on redirect**: GitHub's tarball endpoint redirects to another host, so a redirect handler must drop the header when the origin changes.
+- **Root `.dockerignore` excludes `governance/`**: an image that needs a file from there uses a per-Dockerfile allow list (`<Dockerfile>.dockerignore`, BuildKit).

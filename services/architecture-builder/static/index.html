@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture builder</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+<main class="content">
+<div class="bb-app" id="bb-app">
+<header class="bb-bar">
+<div class="bb-bar-left">
+<button type="button" class="bb-ic" data-act="panel-left" aria-pressed="true" title="Show or hide the work units (B)" aria-label="Show or hide the work units (B)">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="panel-left">
+</svg>
+</button>
+<input class="bb-name" id="bb-name" value="Untitled diagram" aria-label="Diagram name" spellcheck="false">
+<div class="bb-tabs" id="bb-tabs" role="tablist" aria-label="Open diagrams">
+</div>
+<span class="bb-saved" id="bb-saved" aria-live="polite">
+</span>
+</div>
+<div class="bb-bar-right">
+<button type="button" class="bb-ic" data-act="palette" title="Commands and blocks (Ctrl/⌘ K)" aria-label="Commands and blocks (Ctrl/⌘ K)">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="command">
+</svg>
+</button>
+<button type="button" id="gh-open-diagrams">Diagrams</button>
+<button type="button" id="gh-repos">Repositories</button>
+<button type="button" id="gh-logout">Sign out</button>
+<button type="button" data-act="save" class="bb-primary" title="Save in this browser (Ctrl/⌘ S)">Save</button>
+<button type="button" data-act="import" title="Import a builder file (.json) or an Excalidraw file">Import</button>
+<details class="bb-menu">
+<summary>Export</summary>
+<div class="bb-menu-pop">
+<button type="button" data-act="export-excalidraw">Excalidraw file (.excalidraw)</button>
+<button type="button" data-act="copy-excalidraw">Copy for Excalidraw (paste in excalidraw.com)</button>
+<button type="button" data-act="export-json">Builder file (.json), to share or keep</button>
+<button type="button" data-act="export-svg">SVG image</button>
+<button type="button" data-act="export-png">PNG image</button>
+<button type="button" data-act="export-jpeg">JPEG image</button>
+</div>
+</details>
+<input type="file" id="bb-file" accept=".json,.excalidraw,application/json" hidden>
+<button type="button" class="bb-ic" data-act="panel-right" aria-pressed="true" title="Show or hide the properties (I)" aria-label="Show or hide the properties (I)">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="panel-right">
+</svg>
+</button>
+</div>
+</header>
+<div class="bb-main">
+<div class="bb-stage" id="bb-stage">
+<svg class="bb-svg" id="bb-svg" tabindex="0" aria-label="Diagram canvas">
+</svg>
+<a id="bb-embed-open" class="bb-float bb-embed-open" target="_top" hidden>Open in the editor ↗</a>
+<div class="bb-hint" id="bb-hint">Drag the background to select several · wheel to move around, Ctrl/⌘ wheel to zoom · Space-drag or H to pan · drag a dot on a selected block to link · paste or drop an image</div>
+<div class="bb-float bb-tools" role="toolbar" aria-label="Tools">
+<button type="button" class="bb-ic" data-tool="select" aria-pressed="true" title="Select and move (V)" aria-label="Select and move (V)">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="mouse-pointer-2">
+</svg>
+</button>
+<button type="button" class="bb-ic" data-tool="hand" aria-pressed="false" title="Hand: drag to move around (H, or hold Space)" aria-label="Hand: drag to move around (H)">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="hand">
+</svg>
+</button>
+<button type="button" class="bb-ic" data-tool="link" aria-pressed="false" title="Link: click the source block, then the target (L)" aria-label="Link: click the source block, then the target (L)">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="link">
+</svg>
+</button>
+<button type="button" class="bb-ic" data-tool="rect" aria-pressed="false" title="Raw block (R)" aria-label="Raw block (R)">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="square">
+</svg>
+</button>
+<button type="button" class="bb-ic" data-tool="custom" aria-pressed="false" title="Custom block: your own icon, title and subtitle (C)" aria-label="Custom block: your own icon, title and subtitle (C)">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="id-card">
+</svg>
+</button>
+<button type="button" class="bb-ic" data-tool="frame" aria-pressed="false" title="Frame: a dashed container behind the blocks (F)" aria-label="Frame: a dashed container behind the blocks (F)">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="square-dashed">
+</svg>
+</button>
+<button type="button" class="bb-ic" data-tool="text" aria-pressed="false" title="Text (T)" aria-label="Text (T)">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="type">
+</svg>
+</button>
+<button type="button" class="bb-ic" data-tool="step" aria-pressed="false" title="Workflow: number the relations step by step, with several workflows (W)" aria-label="Workflow: number the relations step by step (W)">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="workflow">
+</svg>
+</button>
+<button type="button" class="bb-ic" data-act="play" title="Play a workflow" aria-label="Play a workflow">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="play">
+</svg>
+</button>
+<span class="bb-sep">
+</span>
+<button type="button" class="bb-ic" data-act="image" title="Image: pick a file, or paste / drop one on the canvas" aria-label="Image">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="image">
+</svg>
+</button>
+<input type="file" id="bb-image-file" accept="image/*" multiple hidden>
+<input type="file" id="bb-icon-file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" hidden>
+</div>
+<div class="bb-float bb-shapes" id="bb-shapes" role="toolbar" aria-label="Shape of the next block" hidden>
+</div>
+<div class="bb-float bb-steps" id="bb-steps" aria-label="Workflows" hidden>
+</div>
+<div class="bb-float bb-player" id="bb-player" role="toolbar" aria-label="Play the workflow" hidden>
+</div>
+<div class="bb-float bb-wfilter" id="bb-wfilter" hidden>
+</div>
+<div class="bb-float bb-zoom" role="toolbar" aria-label="View">
+<button type="button" class="bb-ic" data-act="undo" title="Undo (Ctrl/⌘ Z)" aria-label="Undo (Ctrl/⌘ Z)">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="undo-2">
+</svg>
+</button>
+<button type="button" class="bb-ic" data-act="redo" title="Redo (Ctrl/⌘ Shift Z)" aria-label="Redo (Ctrl/⌘ Shift Z)">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="redo-2">
+</svg>
+</button>
+<span class="bb-sep">
+</span>
+<button type="button" class="bb-ic" data-act="zoom-out" title="Zoom out (−)" aria-label="Zoom out (−)">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="minus">
+</svg>
+</button>
+<button type="button" class="bb-pct" id="bb-pct" data-act="zoom-100" title="Back to 100%">100%</button>
+<button type="button" class="bb-ic" data-act="zoom-in" title="Zoom in (+)" aria-label="Zoom in (+)">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="plus">
+</svg>
+</button>
+<button type="button" class="bb-ic" data-act="fit" title="Fit the diagram (0)" aria-label="Fit the diagram (0)">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="maximize">
+</svg>
+</button>
+<button type="button" class="bb-ic" data-act="grid" aria-pressed="true" title="Snap to the grid" aria-label="Snap to the grid">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="grid-3x3">
+</svg>
+</button>
+<button type="button" class="bb-ic" data-act="hover" aria-pressed="true" title="Focus on the relations of the block under the pointer" aria-label="Focus on the relations of the block under the pointer">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="target">
+</svg>
+</button>
+</div>
+<aside class="bb-float bb-palette" id="bb-palette" aria-label="Work units and layers">
+<div class="bb-ptabs" role="tablist" aria-label="Panel">
+<button type="button" role="tab" data-ptab="units" aria-selected="true">Units</button>
+<button type="button" role="tab" data-ptab="layers" aria-selected="false" tabindex="-1">Layers</button>
+</div>
+<div class="bb-pal-head">
+<div class="bb-pal-search">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="search">
+</svg>
+<input type="search" id="bb-q" placeholder="Find a work unit…" autocomplete="off" aria-label="Find a work unit">
+<button type="button" class="bb-clear" data-pal="clear" title="Clear" aria-label="Clear" hidden>✕</button>
+</div>
+<div class="bb-pal-tools">
+<span class="bb-count" id="bb-count">
+</span>
+<button type="button" class="bb-chip" data-pal="free" aria-pressed="false" title="Hide the units already on the canvas">Not added</button>
+<button type="button" class="bb-ic bb-ic-s" data-pal="expand" title="Expand all" aria-label="Expand all">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="chevrons-down">
+</svg>
+</button>
+<button type="button" class="bb-ic bb-ic-s" data-pal="collapse" title="Collapse all" aria-label="Collapse all">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="chevrons-up">
+</svg>
+</button>
+</div>
+</div>
+<div class="bb-pal-list" id="bb-list">
+</div>
+<p class="bb-pal-foot">Click a unit to add it, or drag it onto the canvas.</p>
+<div class="bb-layers" id="bb-layers">
+<div class="bb-ly-head">
+<span class="bb-count" id="bb-ly-count">
+</span>
+<span class="bb-ly-acts">
+<button type="button" class="bb-ic bb-ic-s" data-ly="group" title="Group the selection (Ctrl/⌘ G)" aria-label="Group the selection">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="group">
+</svg>
+</button>
+<button type="button" class="bb-ic bb-ic-s" data-ly="ungroup" title="Ungroup (Ctrl/⌘ Shift G)" aria-label="Ungroup">
+<svg class="bb-i" viewBox="0 0 24 24" aria-hidden="true" data-icon="ungroup">
+</svg>
+</button>
+</span>
+</div>
+<div class="bb-ly-list" id="bb-ly-list" role="tree" aria-label="Layers" aria-multiselectable="true">
+</div>
+<p class="bb-pal-foot">The top of the list is the front. Drag a row to move it, or onto a group to put it inside.</p>
+</div>
+</aside>
+<aside class="bb-float bb-inspector" id="bb-inspector" aria-label="Properties">
+</aside>
+</div>
+<dialog class="bb-dialog" id="bb-dialog">
+</dialog>
+<dialog class="bb-cmdk" id="bb-cmdk" aria-label="Commands and blocks">
+</dialog>
+<script type="application/json" id="bb-data"></script>
+</div>
+</main>
+<div class="gh-gate" id="gh-gate">
+<h1>Architecture builder</h1>
+<p id="gh-status" aria-live="polite">Loading…</p>
+<div class="gh-ways" id="gh-ways" hidden>
+<a class="gh-signin" id="gh-signin" href="auth/login" hidden>Sign in with GitHub</a>
+<form id="gh-token-form">
+<label for="gh-token">Or use a personal access token</label>
+<input class="gh-input" id="gh-token" type="password" autocomplete="off" spellcheck="false" required placeholder="github_pat_… or ghp_…" aria-describedby="gh-token-help">
+<p class="gh-muted" id="gh-token-help">A fine-grained token with <b>Contents: Read-only</b> on the repositories to show. It stays in this server's memory for your session only.</p>
+<button type="submit" class="gh-signin">Sign in with the token</button>
+</form>
+</div>
+</div>
+<dialog class="gh-dialog" id="gh-dialog" aria-label="Repositories">
+<section id="gh-view-list">
+<h2>Repositories</h2>
+<p class="gh-muted">Work units are read from these repositories with your GitHub account. This list is kept in this browser only.</p>
+<ul class="gh-cards" id="gh-cards"></ul>
+<div class="gh-actions">
+<button type="button" id="gh-add">Add a repository</button>
+<span class="gh-spacer"></span>
+<button type="button" id="gh-cancel">Cancel</button>
+<button type="button" class="gh-primary" id="gh-save">Save and reload</button>
+</div>
+</section>
+<section id="gh-view-pick" hidden>
+<h2>Choose a repository</h2>
+<input type="search" class="gh-input" id="gh-repo-q" placeholder="Search your repositories, or type owner/name" autocomplete="off" aria-label="Search repositories">
+<ul class="gh-list" id="gh-repo-list"></ul>
+<p class="gh-muted" id="gh-repo-note" aria-live="polite"></p>
+<div class="gh-actions"><button type="button" class="gh-back">Back</button></div>
+</section>
+<section id="gh-view-setup" hidden>
+<h2 id="gh-setup-title"></h2>
+<label class="gh-label" for="gh-branch">Branch</label>
+<select class="gh-input" id="gh-branch"></select>
+<label class="gh-label" for="gh-folder-q">Work-units folder</label>
+<input type="search" class="gh-input" id="gh-folder-q" placeholder="Filter folders" autocomplete="off">
+<ul class="gh-list" id="gh-folder-list"></ul>
+<p class="gh-muted" id="gh-setup-note" aria-live="polite"></p>
+<div class="gh-actions">
+<button type="button" class="gh-back">Back</button>
+<span class="gh-spacer"></span>
+<button type="button" class="gh-primary" id="gh-use" disabled>Use this folder</button>
+</div>
+</section>
+</dialog>
+<dialog class="gh-dialog" id="gh-diagrams" aria-label="Diagrams of your repositories">
+<h2>Open a diagram</h2>
+<input type="search" class="gh-input" id="gh-diagram-q" placeholder="Search by name, block, path or repository" autocomplete="off" aria-label="Search diagrams">
+<ul class="gh-list" id="gh-diagram-list"></ul>
+<p class="gh-muted" id="gh-diagram-note" aria-live="polite"></p>
+<div class="gh-actions"><button type="button" id="gh-diagram-close">Close</button></div>
+</dialog>
+<script src="static/boot.js"></script>
+</body>
+</html>

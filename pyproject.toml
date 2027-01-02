@@ -32,6 +32,8 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S108"]
+"tests/acceptance/test_architecture_builder.py" = ["S101", "S310"]
+"services/architecture-builder/tests/**" = ["S101", "S105", "S106", "S310"]
 "governance/design-architecture/architecture/work-units/tests/**" = ["S101"]
 ".github/scripts/**" = ["E402"]
 
@@ -43,10 +45,13 @@ files = [
     "tests",
     "scripts/tasks.py",
     "governance/design-architecture/architecture/work-units",
+    "services/architecture-builder",
 ]
 mypy_path = [
     "governance/design-architecture/architecture/work-units",
     ".github/scripts",
+    "services/architecture-builder",
+    "services/architecture-builder/tests",
 ]
 explicit_package_bases = true
 
@@ -55,6 +60,7 @@ branch = true
 source = [
     ".github/scripts",
     "governance/design-architecture/architecture/work-units/workunits",
+    "services/architecture-builder/architecture_builder",
 ]
 
 [tool.coverage.report]

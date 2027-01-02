@@ -1,0 +1,428 @@
+{
+ "format": "jarvis-architecture-builder",
+ "version": 1,
+ "name": "J.A.R.V.I.S platform",
+ "nodes": [
+  {
+   "id": "open-weight-model-hosting",
+   "type": "unit",
+   "x": 250,
+   "y": 10,
+   "w": 825,
+   "h": 150,
+   "label": "",
+   "kind": "service",
+   "unit": "WU-004-open-weight-model-hosting",
+   "fill": "#e6fcf5",
+   "align": "center",
+   "valign": "top"
+  },
+  {
+   "id": "llm-gateway",
+   "type": "unit",
+   "x": 250,
+   "y": 170,
+   "w": 825,
+   "h": 140,
+   "label": "LLM Gateway \u00b7 technology LiteLLM",
+   "kind": "service",
+   "unit": "WU-005-llm-gateway",
+   "fill": "#e7f5ff",
+   "align": "center",
+   "valign": "top"
+  },
+  {
+   "id": "remote-agent-sessions",
+   "type": "unit",
+   "x": 250,
+   "y": 328,
+   "w": 828,
+   "h": 118,
+   "label": "",
+   "kind": "service",
+   "unit": "WU-006-remote-agent-sessions",
+   "fill": "#f3f0ff",
+   "align": "center",
+   "valign": "top"
+  },
+  {
+   "id": "remote-task-scheduler",
+   "type": "unit",
+   "x": 10,
+   "y": 328,
+   "w": 224,
+   "h": 335,
+   "label": "",
+   "kind": "service",
+   "unit": "WU-007-remote-task-scheduler",
+   "fill": "#fff0f6",
+   "align": "center",
+   "valign": "top"
+  },
+  {
+   "id": "task-manager-github-bridge",
+   "type": "unit",
+   "x": 250,
+   "y": 516,
+   "w": 828,
+   "h": 150,
+   "label": "",
+   "kind": "service",
+   "unit": "WU-008-task-manager-github-bridge",
+   "fill": "#e3fafc",
+   "align": "center",
+   "valign": "top"
+  },
+  {
+   "id": "project",
+   "type": "rect",
+   "x": 274,
+   "y": 551,
+   "w": 188,
+   "h": 92,
+   "label": "Project",
+   "fill": "#ffffff",
+   "stroke": "#0c8599"
+  },
+  {
+   "id": "task",
+   "type": "rect",
+   "x": 552,
+   "y": 550,
+   "w": 248,
+   "h": 92,
+   "label": "Task",
+   "fill": "#ffffff",
+   "stroke": "#0c8599",
+   "valign": "top"
+  },
+  {
+   "id": "agent-kind",
+   "type": "rect",
+   "x": 560,
+   "y": 581,
+   "w": 152,
+   "h": 30,
+   "label": "agent-kind",
+   "fill": "#99e9f2",
+   "stroke": "#0c8599",
+   "size": 14
+  },
+  {
+   "id": "task-kind",
+   "type": "rect",
+   "x": 720,
+   "y": 580,
+   "w": 68,
+   "h": 30,
+   "label": "kind",
+   "fill": "#99e9f2",
+   "stroke": "#0c8599",
+   "size": 14
+  },
+  {
+   "id": "opportunity",
+   "type": "rect",
+   "x": 886,
+   "y": 550,
+   "w": 167,
+   "h": 92,
+   "label": "Opportunity",
+   "fill": "#ffffff",
+   "stroke": "#0c8599"
+  },
+  {
+   "id": "github",
+   "type": "unit",
+   "x": 250,
+   "y": 686,
+   "w": 828,
+   "h": 150,
+   "label": "",
+   "kind": "technology",
+   "unit": "WU-019-github",
+   "fill": "#ffffff",
+   "align": "center",
+   "valign": "bottom"
+  },
+  {
+   "id": "gh-project",
+   "type": "rect",
+   "x": 274,
+   "y": 708,
+   "w": 188,
+   "h": 91,
+   "label": "Project",
+   "fill": "#ffffff",
+   "stroke": "#1e1e1e"
+  },
+  {
+   "id": "gh-issues",
+   "type": "rect",
+   "x": 552,
+   "y": 707,
+   "w": 248,
+   "h": 91,
+   "label": "Issues",
+   "fill": "#ffffff",
+   "stroke": "#1e1e1e"
+  },
+  {
+   "id": "gh-milestone",
+   "type": "rect",
+   "x": 886,
+   "y": 707,
+   "w": 167,
+   "h": 91,
+   "label": "Milestone",
+   "fill": "#ffffff",
+   "stroke": "#1e1e1e"
+  },
+  {
+   "id": "knowledge-layers",
+   "type": "unit",
+   "x": 1193,
+   "y": 12,
+   "w": 594,
+   "h": 310,
+   "label": "[Product] Knowledge layers",
+   "kind": "product",
+   "unit": "WU-002-knowledge-layers",
+   "fill": "#fff0f6",
+   "align": "center",
+   "valign": "top"
+  },
+  {
+   "id": "procedural-knowledge",
+   "type": "unit",
+   "x": 1205,
+   "y": 48,
+   "w": 570,
+   "h": 79,
+   "label": "Procedural knowledge \u00b7 solo.io skills / Claude",
+   "kind": "service",
+   "unit": "WU-009-procedural-knowledge",
+   "fill": "#fcc2d7",
+   "align": "center",
+   "valign": "middle"
+  },
+  {
+   "id": "real-world-knowledge",
+   "type": "unit",
+   "x": 1205,
+   "y": 137,
+   "w": 570,
+   "h": 79,
+   "label": "Real-world knowledge \u00b7 Ontology (Utopia)",
+   "kind": "service",
+   "unit": "WU-010-real-world-knowledge",
+   "fill": "#fcc2d7",
+   "align": "center",
+   "valign": "middle"
+  },
+  {
+   "id": "raw-knowledge",
+   "type": "unit",
+   "x": 1208,
+   "y": 226,
+   "w": 569,
+   "h": 79,
+   "label": "Raw knowledge \u00b7 Documentation (RAG)",
+   "kind": "service",
+   "unit": "WU-011-raw-knowledge",
+   "fill": "#fcc2d7",
+   "align": "center",
+   "valign": "middle"
+  },
+  {
+   "id": "memory-layers",
+   "type": "unit",
+   "x": 1197,
+   "y": 334,
+   "w": 593,
+   "h": 310,
+   "label": "[Product] Memory layers",
+   "kind": "product",
+   "unit": "WU-003-memory-layers",
+   "fill": "#e3fafc",
+   "align": "center",
+   "valign": "top"
+  },
+  {
+   "id": "semantic-memory",
+   "type": "unit",
+   "x": 1209,
+   "y": 369,
+   "w": 570,
+   "h": 80,
+   "label": "Semantic memory \u00b7 GBrain",
+   "kind": "service",
+   "unit": "WU-012-semantic-memory",
+   "fill": "#99e9f2",
+   "align": "center",
+   "valign": "middle"
+  },
+  {
+   "id": "shared-memory",
+   "type": "unit",
+   "x": 1209,
+   "y": 459,
+   "w": 570,
+   "h": 80,
+   "label": "Shareable and searchable memory \u00b7 Funes",
+   "kind": "service",
+   "unit": "WU-013-shared-memory",
+   "fill": "#99e9f2",
+   "align": "center",
+   "valign": "middle"
+  },
+  {
+   "id": "raw-memory",
+   "type": "unit",
+   "x": 1212,
+   "y": 548,
+   "w": 569,
+   "h": 79,
+   "label": "Raw memory \u00b7 Tasks notes",
+   "kind": "service",
+   "unit": "WU-014-raw-memory",
+   "fill": "#e3fafc",
+   "align": "center",
+   "valign": "middle"
+  }
+ ],
+ "links": [
+  {
+   "id": "l-agent",
+   "from": "remote-agent-sessions",
+   "to": "task-manager-github-bridge",
+   "label": "agent-kind: jarvis",
+   "path": "straight",
+   "line": "solid",
+   "width": 2,
+   "startHead": "dot",
+   "endHead": "triangle",
+   "color": "#6741d9",
+   "fromAnchor": {
+    "s": "b",
+    "t": 0.5
+   },
+   "toAnchor": {
+    "s": "t",
+    "t": 0.5
+   }
+  },
+  {
+   "id": "l-parent-project",
+   "from": "task",
+   "to": "project",
+   "label": "parent",
+   "path": "straight",
+   "line": "solid",
+   "width": 2,
+   "startHead": "none",
+   "endHead": "triangle",
+   "color": "#0c8599"
+  },
+  {
+   "id": "l-parent-opportunity",
+   "from": "task",
+   "to": "opportunity",
+   "label": "parent",
+   "path": "straight",
+   "line": "solid",
+   "width": 2,
+   "startHead": "none",
+   "endHead": "triangle",
+   "color": "#0c8599"
+  },
+  {
+   "id": "l-gh-project",
+   "from": "project",
+   "to": "gh-project",
+   "label": "",
+   "path": "straight",
+   "line": "solid",
+   "width": 2,
+   "startHead": "dot",
+   "endHead": "dot",
+   "color": "#1e1e1e"
+  },
+  {
+   "id": "l-gh-issues",
+   "from": "task",
+   "to": "gh-issues",
+   "label": "",
+   "path": "straight",
+   "line": "solid",
+   "width": 2,
+   "startHead": "dot",
+   "endHead": "dot",
+   "color": "#1e1e1e"
+  },
+  {
+   "id": "l-gh-milestone",
+   "from": "opportunity",
+   "to": "gh-milestone",
+   "label": "",
+   "path": "straight",
+   "line": "solid",
+   "width": 2,
+   "startHead": "dot",
+   "endHead": "dot",
+   "color": "#1e1e1e"
+  },
+  {
+   "id": "l-refer",
+   "from": "raw-memory",
+   "to": "task-manager-github-bridge",
+   "label": "refer",
+   "path": "straight",
+   "line": "solid",
+   "width": 2,
+   "startHead": "none",
+   "endHead": "triangle",
+   "color": "#0c8599",
+   "fromAnchor": {
+    "s": "l",
+    "t": 0.5
+   },
+   "toAnchor": {
+    "s": "r",
+    "t": 0.5
+   }
+  },
+  {
+   "id": "l-curation",
+   "from": "shared-memory",
+   "to": "procedural-knowledge",
+   "label": "curation()",
+   "path": "elbow",
+   "line": "solid",
+   "width": 2,
+   "startHead": "none",
+   "endHead": "triangle",
+   "color": "#0c8599",
+   "fromAnchor": {
+    "s": "r",
+    "t": 0.5
+   },
+   "toAnchor": {
+    "s": "r",
+    "t": 0.5
+   },
+   "via": [
+    {
+     "x": 1825,
+     "y": 499
+    },
+    {
+     "x": 1825,
+     "y": 87
+    }
+   ]
+  }
+ ],
+ "groups": [],
+ "layers": []
+}

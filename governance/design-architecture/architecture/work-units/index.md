@@ -6,3 +6,4 @@
 * [Service](service/) - Modular AI SDLC platform services, orchestrators, and MCP servers.
 * [Technology](technology/) - Core infrastructure, runtime, and agent technologies used by the platform.
 * [Ui](ui/) - Operator and review user interfaces.
+* [Logos](logos/) - Logo images of technologies and where they come from.
